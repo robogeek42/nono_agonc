@@ -246,10 +246,44 @@ uint8_t get_grid(uint8_t* grid, XY* pos)
 
 
 // Calculate column runs and display
-bool calc_column_run(uint8_t* grid, int col)
+bool calc_column_run(uint8_t* grid, int col, uint8_t** col_counts)
 {
     XY p;
     p.x = col;
+    uint8_t* counts = col_counts[col]; 
+    
+    // check all columns are set
+    for (p.y=0;p.y<dims.gs;p.y++) {
+        if (get_grid(grid, &p)==SQ_EMPTY) return false;
+    }
+
+    // zero counts
+    for (int i=0; i<dims.gs; i++) counts[i] = 0;
+
+    // start from bottom and count
+    int run = 0;
+    int num_runs = 0;
+    for (p.y=dims.gs-1; p.y>=0; p.y--) {
+        if (get_grid(grid, &p)==SQ_FILL) {
+            run++;
+            continue;
+        }
+        if (get_grid(grid, &p)==SQ_CROSS && run>0) {
+            counts[num_runs] = run;
+            run = 0;
+            num_runs++;
+        }
+    }
+    if (run > 0) {
+        counts[num_runs] = run;
+    }
+    return true;
+}
+
+void show_column_run(uint8_t* grid, int col, uint8_t** col_counts)
+{
+    uint8_t row;
+    uint8_t* counts = col_counts[col];
     
     // set where to draw numbers and set mode to draw text at graph cursor
     int x = dims.offx + (col * dims.sclx) + (dims.sclx - 8)/2; 
@@ -265,63 +299,73 @@ bool calc_column_run(uint8_t* grid, int col)
             dims.offy - 2);
     vdp_set_graphics_colour(0, BRIGHT_WHITE);
 
-    // check all columns are set
-    for (p.y=0;p.y<dims.gs;p.y++) {
-        if (get_grid(grid, &p)==SQ_EMPTY) return false;
-    }
-
-    // start from bottom and count
-    int run = 0;
     int num_runs = 0;
-    for (p.y=dims.gs-1; p.y>=0; p.y--) {
-        if (get_grid(grid, &p)==SQ_FILL) {
-            run++;
-            continue;
-        }
-        if (get_grid(grid, &p)==SQ_CROSS && run>0) {
-            if (run>9) {
+    for (row = 0; row < dims.gs; row++) {
+        if (counts[row] > 0) {
+            if (counts[row] > 9) {
                 vdp_set_graphics_colour(0, BRIGHT_YELLOW);
                 vdp_move_to(x-2, y);
                 printf("1");
                 vdp_move_to(x+3, y);
-                printf("%d",run%10);
+                printf("%d", counts[row] % 10);
             } else {
                 vdp_set_graphics_colour(0, BRIGHT_WHITE);
                 vdp_move_to(x, y);
-                printf("%d",run);
+                printf("%d", counts[row]);
             }
-            run = 0;
             y -= 8;
             num_runs++;
-        }
-    }
-    if (run > 0) {
-        if (run>9) {
-            vdp_set_graphics_colour(0, BRIGHT_YELLOW);
-                vdp_move_to(x-2, y);
-                printf("1");
-                vdp_move_to(x+2, y);
-                printf("%d",run%10);
         } else {
-            vdp_set_graphics_colour(0, BRIGHT_WHITE);
-            vdp_move_to(x, y);
-            printf("%d",run);
+            break;
         }
-        num_runs++;
     }
     if (num_runs == 0) {
             vdp_set_graphics_colour(0, BRIGHT_WHITE);
             vdp_move_to(x, y);
             printf("-");
     }
-    return true;
 }
 
 // Calculate row runs and display
-bool calc_row_run(uint8_t* grid, int row)
+bool calc_row_run(uint8_t* grid, int row, uint8_t** row_counts)
 {
     XY p;
     p.y = row;
+    uint8_t* counts = row_counts[row];
+    
+    // check all rows are set
+    for (p.x=0; p.x<dims.gs; p.x++) {
+        if (get_grid(grid, &p)==SQ_EMPTY) return false;
+    }
+
+    // zero counts
+    for (int i=0; i<dims.gs; i++) counts[i] = 0;
+
+    // start from right and count back
+    int run = 0;
+    int num_runs = 0;
+    for ( p.x = dims.gs-1; p.x >= 0; p.x-- ) {
+        if (get_grid(grid, &p)==SQ_FILL) {
+            run++;
+            continue;
+        }
+        if (get_grid(grid, &p)==SQ_CROSS && run>0) {
+            counts[num_runs] = run;
+            run = 0;
+            num_runs++;
+        }
+    }
+    if (run > 0) {
+        counts[num_runs] = run;
+        num_runs++;
+    } 
+
+    return true;
+}
+void show_row_run(uint8_t* grid, int row, uint8_t** row_counts)
+{
+    uint8_t col;
+    uint8_t* counts = row_counts[row];
     
     // set where to draw numbers and set mode to draw text at graph cursor
     int x = dims.offx - 10;
@@ -339,22 +383,11 @@ bool calc_row_run(uint8_t* grid, int row)
     vdp_set_graphics_colour(0, BRIGHT_WHITE);
     vdp_set_graphics_colour(0, BRIGHT_WHITE);
 
-    // check all rows are set
-    for (p.x=0; p.x<dims.gs; p.x++) {
-        if (get_grid(grid, &p)==SQ_EMPTY) return false;
-    }
-
     // start from right and count back
-    int run = 0;
     int first = true;
-    int num_runs = 0;
-    for (p.x=dims.gs-1; p.x>=0; p.x--) {
-        if (get_grid(grid, &p)==SQ_FILL) {
-            run++;
-            continue;
-        }
-        if (get_grid(grid, &p)==SQ_CROSS && run>0) {
-            if (run>9) {
+    for (col = 0; col < dims.gs; col++) {
+        if (counts[col] > 0) {
+            if (counts[col]>9) {
                 vdp_set_graphics_colour(0, BRIGHT_YELLOW);
                 vdp_move_to(x-8, y);
             } else {
@@ -362,43 +395,23 @@ bool calc_row_run(uint8_t* grid, int row)
                 vdp_move_to(x, y);
             }
             if (first) {
-                printf("%d",run);
-                x -= 16; if (run>9) x -= 8;
+                printf("%d",counts[col]);
+                x -= 16; if (counts[col]>9) x -= 8;
             } else {
                 x -= 8;
-                printf("%d,",run);
-                x -= 8; if (run>9) x -= 8;
+                printf("%d,",counts[col]);
+                x -= 8; if (counts[col]>9) x -= 8;
             }
-            run = 0;
             first = false;
-            num_runs++;
+        } else {
+            break;
         }
     }
-    if (run > 0) {
-        if (run>9) {
-            vdp_set_graphics_colour(0, BRIGHT_YELLOW);
-            vdp_move_to(x-8, y);
-        } else {
-            vdp_set_graphics_colour(0, BRIGHT_WHITE);
-            vdp_move_to(x, y);
-        }
-        if (first) {
-            printf("%d",run);
-            x -= 16; if (run>9) x -= 8;
-        } else {
-            x -= 8;
-            printf("%d,",run);
-            x -= 8; if (run>9) x -= 8;
-        }
-        num_runs++;
-    } 
-    if (num_runs == 0) {
+    if (first) {
             vdp_set_graphics_colour(0, BRIGHT_WHITE);
             vdp_move_to(x, y);
             printf("-");
     }
-
-    return true;
 }
 
 void wait_clock( clock_t ticks )
@@ -529,14 +542,24 @@ void refreshBoard(uint8_t* grid)
         }
     }
 }
-void refreshCounts(uint8_t* grid)
+void refreshCounts(uint8_t* grid, uint8_t** row_counts, uint8_t** col_counts)
 {
     XY pos;
     for (pos.y=0;pos.y<dims.gs;pos.y++) {
-        calc_row_run(grid, pos.y);
+        show_row_run(grid, pos.y, row_counts);
     }
     for (pos.x=0;pos.x<dims.gs;pos.x++) {
-        calc_column_run(grid, pos.x);
+        show_column_run(grid, pos.x, col_counts);
+    }
+}
+void calcCounts(uint8_t* grid, uint8_t** row_counts, uint8_t** col_counts)
+{
+    XY pos;
+    for (pos.y=0;pos.y<dims.gs;pos.y++) {
+        calc_row_run(grid, pos.y, row_counts);
+    }
+    for (pos.x=0;pos.x<dims.gs;pos.x++) {
+        calc_column_run(grid, pos.x, col_counts);
     }
 }
 

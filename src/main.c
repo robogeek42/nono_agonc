@@ -21,6 +21,9 @@ typedef struct {
 
 const uint8_t screen_mode = 0;
 
+// Maximum grid size
+#define MAX_GS 25
+
 uint8_t* grid;
 uint8_t* guess;
 PUZZINFO* puzzinfo;
@@ -33,8 +36,8 @@ int num_puzz=0;
 CONFIG config;
 DIMS dims;
 ULENTRY *ulist=NULL, *ulist_current=NULL;
-uint8_t* row_counts;
-uint8_t* col_counts;
+uint8_t* row_counts[MAX_GS];
+uint8_t* col_counts[MAX_GS];
 
 //uint8_t keystates[NUMKEYSTATES];
 
@@ -43,12 +46,13 @@ int bms_width = 210; int bms_height = 42;
 
 bool doActions(int vkey, XY* pcursor);
 void sayGoodbye();
-void drawScreen();
+void drawScreen(bool recalcCounts);
 int loadDialogGUI(int cid);
 int loadFileInfo(char* puzzles_fname);
 int loadUserInfo(char* userinfo_fname);
 int writeUserInfo(char *userinfo_fname);
 bool createGrids(int GS);
+void deleteRowColCounts();
 void redraw_screen(uint8_t* g);
 bool checkWin();
 
@@ -181,7 +185,7 @@ int main(int argc, char **argv) {
                 sprintf(sbuff,"user/%04d.save", current_puzzid);
                 loadBoard(guess, sbuff);
                 
-                drawScreen();
+                drawScreen(true);
                 bSavedGameLoaded = true;
             }
         }
@@ -235,13 +239,12 @@ prog_exit:
     free(puzzinfo);
     free(grid);
     free(guess);
-    free(row_counts);
-    free(col_counts);
     if (ulist)
     {
         deleteList(ulist);
         free(ulist);
     }
+    deleteRowColCounts();
     vdp_cursor_enable(true);
     vdp_write_at_text_cursor();
     TAB(1,38);
@@ -268,7 +271,7 @@ void doMark(XY* pcursor, uint8_t type, bool noCursorChange)
                 return; // end
             } else if (current_puzzid == 0) {
                 CLS;
-                drawScreen();
+                drawScreen(false);
             }
         }
     }
@@ -486,7 +489,7 @@ bool doActions(int vkey, XY* pcursor)
                     pcursor->x = 0;
                     pcursor->y = 0;
                 }
-                drawScreen();
+                drawScreen(false);
                 cursorDraw(pcursor);
             }
             break;
@@ -516,7 +519,7 @@ bool doActions(int vkey, XY* pcursor)
                     return true; // end
                 } else if (current_puzzid == 0) {
                     CLS;
-                    drawScreen();
+                    drawScreen(true);
                 }
                 if (ulist)
                 {
@@ -557,7 +560,7 @@ bool doActions(int vkey, XY* pcursor)
                     endprog = true;
                     sayGoodbye();
                 } else {
-                    drawScreen();
+                    drawScreen(false);
                     cursorDraw(pcursor);
                 }
                 clearKeyBuffer(200);
@@ -589,7 +592,8 @@ bool doActions(int vkey, XY* pcursor)
                 }
                 guess[0] = SQ_EMPTY;
                 refreshBoard(guess);
-                refreshCounts(grid);
+                calcCounts(grid, row_counts, col_counts);
+                refreshCounts(grid, row_counts, col_counts);
             }
             break;
         case KEY_H:
@@ -637,7 +641,7 @@ void sayGoodbye()
     TAB(1,36);
 }
 
-void drawScreen() 
+void drawScreen(bool recalcCounts) 
 {
     CLS;
     title("Nonograms by Robogeek", 14, 11);
@@ -645,7 +649,8 @@ void drawScreen()
     vdp_draw_bitmap(0,8);
     draw_grid();
     refreshBoard(guess);
-    refreshCounts(grid);
+    if (recalcCounts) calcCounts(grid, row_counts, col_counts);
+    refreshCounts(grid, row_counts, col_counts);
     viewMini(guess);
     TAB(2,7);setColours(WHITE,BLACK);printf("CLUE: %s",puzzinfo[current_puzzid-1].clue);
 }
@@ -881,7 +886,7 @@ int loadDialogGUI(int cid)
             // exit load
             CLS;
             // don't change current puzzle
-            drawScreen();
+            drawScreen(true);
             return 0;   // this returns a puzzle-id (starts at 1, not the index into the array)
                         // 0 means not loaded
         }
@@ -915,7 +920,7 @@ int loadDialogGUI(int cid)
                 sprintf(sbuff,"user/%04d.save", puzzinfo[selid].id);
                 loadBoard(guess, sbuff);
             }
-            drawScreen();
+            drawScreen(true);
 
         } else {
             TAB(1,3);printf("Failed to load\n");
@@ -1021,8 +1026,7 @@ bool createGrids(int GS)
 
     free(grid);
     free(guess);
-    free(row_counts);
-    free(col_counts);
+    deleteRowColCounts();
 
     // Create the grid (to hold solution)
     grid = (uint8_t*) calloc(dims.gs * dims.gs, sizeof(uint8_t));
@@ -1034,16 +1038,28 @@ bool createGrids(int GS)
     if (!guess) {
         return false;
     }
-    // Create the array of column and row counts
-    row_counts = (uint8_t*) calloc(dims.gs, sizeof(uint8_t));
-    if (!row_counts) {
-        return false;
-    }
-    col_counts = (uint8_t*) calloc(dims.gs, sizeof(uint8_t));
-    if (!col_counts) {
-        return false;
+    // Create the arrays of column and row counts
+    for (int i=0; i<MAX_GS; i++)
+    {
+        row_counts[i] = (uint8_t*) calloc(dims.gs, sizeof(uint8_t));
+        if (!row_counts[i]) {
+            return false;
+        }
+        col_counts[i] = (uint8_t*) calloc(dims.gs, sizeof(uint8_t));
+        if (!col_counts[i]) {
+            return false;
+        }
     }
     return true;
+}
+
+void deleteRowColCounts()
+{
+    for (int i=0; i<MAX_GS; i++)
+    {
+        free( row_counts[i] );
+        free( col_counts[i] );
+    }
 }
 
 bool checkWin()
@@ -1072,7 +1088,7 @@ bool checkWin()
             vdp_reset_viewports();
             vdp_set_text_viewport(0, dims.scrHeightChars, dims.scrWidthChars, 0);
             clearKeyStates();
-            drawScreen();
+            drawScreen(false);
             return true;
         }
     }
@@ -1361,7 +1377,7 @@ void showHelp(bool bDrawScreen)
     vdp_reset_viewports();
     vdp_set_text_viewport(0, dims.scrHeightChars, dims.scrWidthChars, 0);
     CLS;
-    if (bDrawScreen) drawScreen();
+    if (bDrawScreen) drawScreen(false);
 }
 
 void debugPrep(int X, int Y, int W, int H, int COL)
