@@ -7,6 +7,90 @@
 extern CONFIG config;
 extern DIMS dims;
 
+
+void wait_clock( clock_t ticks )
+{
+    clock_t ticks_now = clock();
+
+    do {
+    } while ( clock() - ticks_now < ticks );
+}
+
+void processString(char *str, char *str2)
+{
+    //printf("\nSTR:%s (%d)\n",str, strlen(str));
+    int i=0; int j=0;
+    while (i<strlen(str)) {
+        //printf("%d, ",str[i]);
+
+        if (str[i]==127) {
+            j--;
+        } else {
+            str2[j] = str[i];
+            j++;
+        }
+        i++;
+    }
+    str2[j]=0;
+    //printf("\n");
+    //printf("\nSTR2:%s (%d)\n",str2, strlen(str2));
+}
+
+int input_int(int x, int y, const char *msg)
+{
+	long num;
+    char str[64];
+    char str2[64];
+    char *scanptr;
+
+	TAB(x,y);
+	printf("%s:",msg);
+	fgets(&str[0], 64, stdin);
+
+    processString(str, str2);
+    num = strtol(str2, &scanptr, 0);
+	return (int)num;
+}
+
+bool input_yn(int x, int y, const char *msg)
+{
+	bool yn = false;
+    char str[32];
+    char str2[32];
+
+	TAB(x,y);
+	printf("%s:",msg);
+	fgets(&str[0], 32, stdin);
+
+    processString(str, str2);
+
+    if (str2[0] == 'y' || str2[0] == 'Y') yn = true;
+
+	return yn;
+}
+
+bool checkFilename(char *fname)
+{
+    if (strlen(fname)==0) return false;
+    /*
+    char *pdot = strrchr(fname, '.');
+    if (pdot) {
+        if (strncmp(pdot,".bin",4)==0) {
+            printf("Filename cannot end in .bin\n");
+            return false;
+        }
+    }
+    if (strncmp(fname,"bin/",4)==0) {
+            printf("cannot write to bin/\n");
+            return false;
+    }
+    if (strncmp(fname,"mos/",4)==0) {
+            printf("cannot write to mos/\n");
+            return false;
+    }
+    */
+    return true;
+}
 void init_dims(int gs)
 {
     int border = 10;
@@ -246,10 +330,44 @@ uint8_t get_grid(uint8_t* grid, XY* pos)
 
 
 // Calculate column runs and display
-bool calc_column_run(uint8_t* grid, int col)
+bool calc_column_run(uint8_t* grid, int col, uint8_t** col_counts)
 {
     XY p;
     p.x = col;
+    uint8_t* counts = col_counts[col]; 
+    
+    // check all columns are set
+    // this check assumes this is a set of counts for a complete grid (the target)
+    for (p.y=0;p.y<dims.gs;p.y++) {
+        if (get_grid(grid, &p)==SQ_EMPTY) return false;
+    }
+
+    // zero out the counts array
+    for (int i=0; i<dims.gs; i++) counts[i] = 0;
+
+    // start from bottom and count
+    int run = 0;
+    int num_runs = 0;
+    for (p.y=dims.gs-1; p.y>=0; p.y--) {
+        if (get_grid(grid, &p)==SQ_FILL) {
+            run++;
+            continue;
+        }
+        if (get_grid(grid, &p)==SQ_CROSS && run>0) {
+            counts[num_runs] = run;
+            run = 0;
+            num_runs++;
+        }
+    }
+    if (run > 0) {
+        counts[num_runs] = run;
+    }
+    return true;
+}
+
+void show_column_run(uint8_t* grid, int col, uint8_t** col_counts)
+{
+    uint8_t* counts = col_counts[col];
     
     // set where to draw numbers and set mode to draw text at graph cursor
     int x = dims.offx + (col * dims.sclx) + (dims.sclx - 8)/2; 
@@ -265,70 +383,83 @@ bool calc_column_run(uint8_t* grid, int col)
             dims.offy - 2);
     vdp_set_graphics_colour(0, BRIGHT_WHITE);
 
-    // check all columns are set
-    for (p.y=0;p.y<dims.gs;p.y++) {
-        if (get_grid(grid, &p)==SQ_EMPTY) return false;
-    }
-
-    // start from bottom and count
-    int run = 0;
     int num_runs = 0;
-    for (p.y=dims.gs-1; p.y>=0; p.y--) {
-        if (get_grid(grid, &p)==SQ_FILL) {
-            run++;
-            continue;
-        }
-        if (get_grid(grid, &p)==SQ_CROSS && run>0) {
-            if (run>9) {
-                vdp_set_graphics_colour(0, BRIGHT_YELLOW);
+    for (int n = 0; n < dims.gs; n++) {
+        uint8_t count = counts[n] & 0x7F; // bit 8 is if it is greyed out
+        uint8_t greyed = counts[n] & 0x80; 
+        if (count > 0) {
+            if (count > 9) {
+                vdp_set_graphics_colour(0, greyed!=0?YELLOW:BRIGHT_YELLOW);
                 vdp_move_to(x-2, y);
                 printf("1");
                 vdp_move_to(x+3, y);
-                printf("%d",run%10);
+                printf("%d", count % 10);
             } else {
-                vdp_set_graphics_colour(0, BRIGHT_WHITE);
+                vdp_set_graphics_colour(0, greyed!=0?BRIGHT_BLACK:BRIGHT_WHITE);
                 vdp_move_to(x, y);
-                printf("%d",run);
+                printf("%d", count);
             }
-            run = 0;
             y -= 8;
             num_runs++;
-        }
-    }
-    if (run > 0) {
-        if (run>9) {
-            vdp_set_graphics_colour(0, BRIGHT_YELLOW);
-                vdp_move_to(x-2, y);
-                printf("1");
-                vdp_move_to(x+2, y);
-                printf("%d",run%10);
         } else {
-            vdp_set_graphics_colour(0, BRIGHT_WHITE);
-            vdp_move_to(x, y);
-            printf("%d",run);
+            break;
         }
-        num_runs++;
     }
     if (num_runs == 0) {
             vdp_set_graphics_colour(0, BRIGHT_WHITE);
             vdp_move_to(x, y);
             printf("-");
     }
-    return true;
 }
 
-// Calculate row runs and display
-bool calc_row_run(uint8_t* grid, int row)
+// Calculate row runs for a single row
+bool calc_row_run(uint8_t* grid, int row, uint8_t** row_counts)
 {
     XY p;
     p.y = row;
+    uint8_t* counts = row_counts[row];  // select which set of counts to use
+    
+    // check all squares are set
+    // this check assumes this is a set of counts for a complete grid (the target)
+    for (p.x=0; p.x<dims.gs; p.x++) {
+        if (get_grid(grid, &p)==SQ_EMPTY) return false;
+    }
+
+    // clear counts array
+    for (int i=0; i<dims.gs; i++) counts[i] = 0;
+
+    // start from right and count back
+    int run = 0;
+    int num_runs = 0;
+    for ( p.x = dims.gs-1; p.x >= 0; p.x-- ) {
+        if (get_grid(grid, &p)==SQ_FILL) {
+            run++;
+            continue;
+        }
+        if (get_grid(grid, &p)==SQ_CROSS && run>0) {
+            counts[num_runs] = run;
+            run = 0;
+            num_runs++;
+        }
+    }
+    if (run > 0) {
+        counts[num_runs] = run;
+        num_runs++;
+    } 
+
+    return true;
+}
+// Show row runs for a single row
+void show_row_run(uint8_t* grid, int row, uint8_t** row_counts)
+{
+    uint8_t* counts = row_counts[row]; // select which set of counts to use
     
     // set where to draw numbers and set mode to draw text at graph cursor
     int x = dims.offx - 10;
     int y = dims.offy + (row * dims.scly) + (dims.scly - 8)/2; 
     vdp_write_at_graphics_cursor();
 
-    // reset row
+    // blank row counts area
     vdp_set_graphics_colour(0, BLACK);
     vdp_filled_rectangle(
             8,
@@ -336,154 +467,211 @@ bool calc_row_run(uint8_t* grid, int row)
             dims.offx - 2,
             dims.offy + (row * dims.scly) + dims.scly);
 
-    vdp_set_graphics_colour(0, BRIGHT_WHITE);
-    vdp_set_graphics_colour(0, BRIGHT_WHITE);
-
-    // check all rows are set
-    for (p.x=0; p.x<dims.gs; p.x++) {
-        if (get_grid(grid, &p)==SQ_EMPTY) return false;
-    }
-
-    // start from right and count back
-    int run = 0;
-    int first = true;
-    int num_runs = 0;
-    for (p.x=dims.gs-1; p.x>=0; p.x--) {
-        if (get_grid(grid, &p)==SQ_FILL) {
-            run++;
-            continue;
-        }
-        if (get_grid(grid, &p)==SQ_CROSS && run>0) {
-            if (run>9) {
-                vdp_set_graphics_colour(0, BRIGHT_YELLOW);
+    bool first = true; // to track no leading comma
+    for (int n = 0; n < dims.gs; n++) {
+        // bit 8 is set if it is greyed out
+        uint8_t count = counts[n] & 0x7F;
+        uint8_t greyed = counts[n] & 0x80; 
+        if (count > 0) {
+            if (count>9) {
+                vdp_set_graphics_colour(0, greyed!=0?YELLOW:BRIGHT_YELLOW);
                 vdp_move_to(x-8, y);
             } else {
-                vdp_set_graphics_colour(0, BRIGHT_WHITE);
+                vdp_set_graphics_colour(0, greyed!=0?BRIGHT_BLACK:BRIGHT_WHITE);
                 vdp_move_to(x, y);
             }
             if (first) {
-                printf("%d",run);
-                x -= 16; if (run>9) x -= 8;
+                printf("%d",count);
+                x -= 16; if (count>9) x -= 8;
+                first = false;
             } else {
                 x -= 8;
-                printf("%d,",run);
-                x -= 8; if (run>9) x -= 8;
+                printf("%d,",count);
+                x -= 8; if (count>9) x -= 8;
             }
-            run = 0;
-            first = false;
-            num_runs++;
+        } else {
+            break;
         }
     }
-    if (run > 0) {
-        if (run>9) {
-            vdp_set_graphics_colour(0, BRIGHT_YELLOW);
-            vdp_move_to(x-8, y);
-        } else {
-            vdp_set_graphics_colour(0, BRIGHT_WHITE);
-            vdp_move_to(x, y);
-        }
-        if (first) {
-            printf("%d",run);
-            x -= 16; if (run>9) x -= 8;
-        } else {
-            x -= 8;
-            printf("%d,",run);
-            x -= 8; if (run>9) x -= 8;
-        }
-        num_runs++;
-    } 
-    if (num_runs == 0) {
+    if (first) // no filled squares
+    {
             vdp_set_graphics_colour(0, BRIGHT_WHITE);
             vdp_move_to(x, y);
             printf("-");
     }
-
-    return true;
 }
 
-void wait_clock( clock_t ticks )
-{
-    clock_t ticks_now = clock();
+#define MAX_LINE 32
 
-    do {
-    } while ( clock() - ticks_now < ticks );
+// Return the state of cell s in a line, scanning from the edge of the grid
+// towards the far side. This order matches the stored clue order, where
+// index 0 is the clue nearest the grid edge (rightmost for rows, bottom for
+// columns).
+static uint8_t lineCell(uint8_t* guess, bool isRow, int line, int s)
+{
+    XY p;
+    if (isRow) {
+        p.x = dims.gs - 1 - s;
+        p.y = line;
+    } else {
+        p.x = line;
+        p.y = dims.gs - 1 - s;
+    }
+    return get_grid(guess, &p);
 }
 
-void processString(char *str, char *str2)
+// Recalculate the greyed bits for a single row or column based on the
+// player's current guess and the static clue counts in counts[].
+static void calcLineGreyed(uint8_t* guess, uint8_t* counts, bool isRow, int line)
 {
-    //printf("\nSTR:%s (%d)\n",str, strlen(str));
-    int i=0; int j=0;
-    while (i<strlen(str)) {
-        //printf("%d, ",str[i]);
+    static uint8_t runLen[MAX_LINE];
+    static uint8_t runStart[MAX_LINE];
+    static uint8_t runEnd[MAX_LINE];
+    static uint8_t runClosed[MAX_LINE];
+    static uint8_t clueLen[MAX_LINE];
+    static uint8_t pre[MAX_LINE];
+    static uint8_t suf[MAX_LINE];
+    static uint8_t dp[MAX_LINE][MAX_LINE];
 
-        if (str[i]==127) {
-            j--;
+    int n = dims.gs;
+
+    // Clear the grey bits and gather the clue lengths in order
+    int m = 0;
+    for (int i = 0; i < n; i++) {
+        counts[i] &= 0x7F;
+        if (counts[i] > 0) {
+            clueLen[m++] = counts[i];
+        }
+    }
+    if (m == 0) return;
+
+    // Find all maximal runs of filled squares in scan order
+    int nruns = 0;
+    int s = 0;
+    while (s < n) {
+        if (lineCell(guess, isRow, line, s) == SQ_FILL) {
+            int a = s;
+            while (s < n && lineCell(guess, isRow, line, s) == SQ_FILL) {
+                s++;
+            }
+            runStart[nruns] = a;
+            runEnd[nruns] = s - 1;
+            runLen[nruns] = s - a;
+            nruns++;
         } else {
-            str2[j] = str[i];
-            j++;
-        }
-        i++;
-    }
-    str2[j]=0;
-    //printf("\n");
-    //printf("\nSTR2:%s (%d)\n",str2, strlen(str2));
-}
-
-int input_int(int x, int y, const char *msg)
-{
-	long num;
-    char str[64];
-    char str2[64];
-    char *scanptr;
-
-	TAB(x,y);
-	printf("%s:",msg);
-	fgets(&str[0], 64, stdin);
-
-    processString(str, str2);
-    num = strtol(str2, &scanptr, 0);
-	return (int)num;
-}
-
-bool input_yn(int x, int y, const char *msg)
-{
-	bool yn = false;
-    char str[32];
-    char str2[32];
-
-	TAB(x,y);
-	printf("%s:",msg);
-	fgets(&str[0], 32, stdin);
-
-    processString(str, str2);
-
-    if (str2[0] == 'y' || str2[0] == 'Y') yn = true;
-
-	return yn;
-}
-
-bool checkFilename(char *fname)
-{
-    if (strlen(fname)==0) return false;
-    /*
-    char *pdot = strrchr(fname, '.');
-    if (pdot) {
-        if (strncmp(pdot,".bin",4)==0) {
-            printf("Filename cannot end in .bin\n");
-            return false;
+            s++;
         }
     }
-    if (strncmp(fname,"bin/",4)==0) {
-            printf("cannot write to bin/\n");
-            return false;
+    if (nruns == 0) return;
+
+    // If the runs exactly match the clues in order, the whole line is
+    // satisfied even if the player has not marked the surrounding crosses.
+    bool allMatch = (nruns == m);
+    if (allMatch) {
+        for (int i = 0; i < nruns; i++) {
+            if (runLen[i] != clueLen[i]) {
+                allMatch = false;
+                break;
+            }
+        }
     }
-    if (strncmp(fname,"mos/",4)==0) {
-            printf("cannot write to mos/\n");
-            return false;
+    if (allMatch) {
+        for (int k = 0; k < m; k++) {
+            counts[k] |= GREY_BIT;
+        }
+        return;
     }
-    */
-    return true;
+
+    // A run is complete only when bounded by the edge or a cross on both sides
+    for (int i = 0; i < nruns; i++) {
+        bool startClosed = (runStart[i] == 0) ||
+            (lineCell(guess, isRow, line, runStart[i] - 1) == SQ_CROSS);
+        bool endClosed = (runEnd[i] == n - 1) ||
+            (lineCell(guess, isRow, line, runEnd[i] + 1) == SQ_CROSS);
+        runClosed[i] = startClosed && endClosed;
+    }
+
+    // Minimum cells required before/after clue k for all other clues to fit
+    pre[0] = 0;
+    for (int k = 1; k < m; k++) {
+        pre[k] = pre[k - 1] + clueLen[k - 1] + 1;
+    }
+    suf[m - 1] = 0;
+    for (int k = m - 2; k >= 0; k--) {
+        suf[k] = suf[k + 1] + clueLen[k + 1] + 1;
+    }
+
+    // Match runs to clues in order, allowing for unfinished runs or clues
+    // that have not been started yet. dp[i][k] is the maximum number of
+    // matches using runs i.. and clues k..
+    for (int k = 0; k <= m; k++) dp[nruns][k] = 0;
+    for (int i = 0; i <= nruns; i++) dp[i][m] = 0;
+    for (int i = nruns - 1; i >= 0; i--) {
+        for (int k = m - 1; k >= 0; k--) {
+            uint8_t best = dp[i + 1][k];
+            if (dp[i][k + 1] > best) best = dp[i][k + 1];
+            if (runLen[i] == clueLen[k] &&
+                runStart[i] >= pre[k] &&
+                (n - 1 - runEnd[i]) >= suf[k]) {
+                uint8_t cand = 1 + dp[i + 1][k + 1];
+                if (cand > best) best = cand;
+            }
+            dp[i][k] = best;
+        }
+    }
+
+    // Walk the optimal matching and grey out completed clues
+    int i = 0;
+    int k = 0;
+    while (i < nruns && k < m) {
+        if (runLen[i] == clueLen[k] &&
+            runStart[i] >= pre[k] &&
+            (n - 1 - runEnd[i]) >= suf[k] &&
+            dp[i][k] == 1 + dp[i + 1][k + 1]) {
+            if (runClosed[i]) {
+                counts[k] |= GREY_BIT;
+            }
+            i++;
+            k++;
+        } else if (dp[i][k] == dp[i][k + 1]) {
+            k++;
+        } else {
+            i++;
+        }
+    }
 }
+
+// Update the greyed state for the row and column containing ploc
+void updateGreyed(XY* ploc, uint8_t* guess, uint8_t* grid, uint8_t** row_counts, uint8_t** col_counts)
+{
+    (void)grid;
+    calcLineGreyed(guess, row_counts[ploc->y], true, ploc->y);
+    calcLineGreyed(guess, col_counts[ploc->x], false, ploc->x);
+}
+
+// Recalculate the greyed state for every row and column
+void refreshGreyed(uint8_t* guess, uint8_t** row_counts, uint8_t** col_counts)
+{
+    for (int y = 0; y < dims.gs; y++) {
+        calcLineGreyed(guess, row_counts[y], true, y);
+    }
+    for (int x = 0; x < dims.gs; x++) {
+        calcLineGreyed(guess, col_counts[x], false, x);
+    }
+}
+
+// A line is complete when it has at least one clue and every clue is greyed
+bool isLineComplete(uint8_t* counts)
+{
+    bool hasClue = false;
+    for (int i = 0; i < dims.gs; i++) {
+        if ((counts[i] & 0x7F) == 0) continue;
+        hasClue = true;
+        if (!(counts[i] & GREY_BIT)) return false;
+    }
+    return hasClue;
+}
+
 bool saveBoard(uint8_t *grid, char* fname) 
 {
     FILE* fptr = fopen(fname, "wb");
@@ -529,14 +717,24 @@ void refreshBoard(uint8_t* grid)
         }
     }
 }
-void refreshCounts(uint8_t* grid)
+
+// show (display) current coloumn and row counts
+void refreshCounts(uint8_t* grid, uint8_t** row_counts, uint8_t** col_counts)
 {
-    XY pos;
-    for (pos.y=0;pos.y<dims.gs;pos.y++) {
-        calc_row_run(grid, pos.y);
+    for (int y=0;y<dims.gs;y++) {
+        show_row_run(grid, y, row_counts);
     }
-    for (pos.x=0;pos.x<dims.gs;pos.x++) {
-        calc_column_run(grid, pos.x);
+    for (int x=0;x<dims.gs;x++) {
+        show_column_run(grid, x, col_counts);
+    }
+}
+void calcCounts(uint8_t* grid, uint8_t** row_counts, uint8_t** col_counts)
+{
+    for (int y=0;y<dims.gs;y++) {
+        calc_row_run(grid, y, row_counts);
+    }
+    for (int x=0;x<dims.gs;x++) {
+        calc_column_run(grid, x, col_counts);
     }
 }
 

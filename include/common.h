@@ -69,6 +69,8 @@
 #define SQ_MEMOA 3
 #define SQ_MEMOB 4
 
+#define GREY_BIT 0x80
+
 #define CHUNK_SIZE 1024
 
 #define NUMKEYSTATES 256
@@ -128,8 +130,10 @@ uint8_t get_grid(uint8_t* grid, XY* pos);
 void set_grid(uint8_t* grid, XY* pos, uint8_t val);
 void redrawGridSquare(uint8_t* grid, XY* pos);
 
-bool calc_column_run(uint8_t* grid, int col);
-bool calc_row_run(uint8_t* grid, int row);
+bool calc_column_run(uint8_t* grid, int col, uint8_t** col_counts);
+void show_column_run(uint8_t* grid, int col, uint8_t** col_counts);
+bool calc_row_run(uint8_t* grid, int row, uint8_t** row_counts);
+void show_row_run(uint8_t* grid, int row, uint8_t** row_counts);
 
 void processString(char *str, char *str2);
 int input_int(int x, int y, const char *msg);
@@ -162,7 +166,11 @@ bool isGridComplete(uint8_t* grid);
 bool checkSolution(uint8_t* guess, uint8_t* solution);
 
 void refreshBoard(uint8_t* grid);
-void refreshCounts(uint8_t* grid);
+void refreshCounts(uint8_t* grid, uint8_t** row_counts, uint8_t** col_counts);
+void calcCounts(uint8_t* grid, uint8_t** row_counts, uint8_t** col_counts);
+void updateGreyed(XY* ploc, uint8_t* guess, uint8_t* grid, uint8_t** row_counts,uint8_t** col_counts);
+void refreshGreyed(uint8_t* guess, uint8_t** row_counts, uint8_t** col_counts);
+bool isLineComplete(uint8_t* counts);
 
 void msgBoxModal(int width_chars, int height_chars, int border_col, int text_col);
 

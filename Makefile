@@ -21,8 +21,6 @@ install: $(BINARY)
 	@rm -f $(SD_INSTALL_DIR)/data/*
 	@cp -rf data/* $(SD_INSTALL_DIR)/data/
 	@mkdir -p $(SD_INSTALL_DIR)/user
-
-emu: $(BINARY)
 	@echo Install to $(EMU_INSTALL_DIR)
 	@mkdir -p $(EMU_INSTALL_DIR)
 	@cp $(BINARY) $(EMU_INSTALL_DIR)
