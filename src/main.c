@@ -71,9 +71,11 @@ void helpLine(int vline, char *keystr, char *descstr);
 void helpLine2(int vline, char *keystr, char *descstr, char*descstr2);
 void showHelp(bool bDrawScreen);
 void showOptions(bool bDrawScreen);
-void drawOptionLine(int vline, int boxWidth, const char *label, bool on, bool selected);
+void drawOptionLine(int vline, int boxWidth, const char *label, const char *value, bool selected, int valueCol);
 void loadOptions(const char *fname);
 bool saveOptions(const char *fname);
+void applyKeyRepeatSetting();
+int stepCursorPos(int pos, int delta);
 void debugPrep(int X, int Y, int W, int H, int COL);
 void clearMemoMarks();
 
@@ -87,7 +89,19 @@ int current_puzzid = 0;
 int mark_state_old = 0;
 int mark_state_new = 0;
 
-bool option_toggle = true;
+#define NUM_KEY_REPEAT_PRESETS 4
+typedef struct {
+    const char *name;
+    int delay;
+    int rate;
+} KEYREPEAT;
+
+static const KEYREPEAT keyRepeatPresets[NUM_KEY_REPEAT_PRESETS] = {
+    { "SLOW",   500, 250 },
+    { "NORMAL", 250, 120 },
+    { "FAST",   250, 60 },
+    { "TURBO",  250, 33 }
+};
    
 int main(int argc, char **argv) {
     int vkey=0;
@@ -228,7 +242,7 @@ int main(int argc, char **argv) {
         cursor.y = 0;
         cursorDraw(&cursor);
 
-        vdp_keyboard_control( 250, 120, getsysvar_keyled() );
+        applyKeyRepeatSetting();
         bool exit = false;
 
         /* =========================================================
@@ -408,7 +422,7 @@ bool checkRepeatableActions(XY* pcursor)
 {
     bool repeatable = false;
     if (getKeyState(KEY_X)==true || getKeyState(KEY_x)==true) {
-        if (option_toggle)
+        if (config.opt_toggle_marks)
         {
             if (get_grid(guess, pcursor) == mark_state_old) {
                 doMark(pcursor, mark_state_new, false);
@@ -419,7 +433,7 @@ bool checkRepeatableActions(XY* pcursor)
         repeatable=true;
     }
     if (getKeyState(KEY_space)==true || getKeyState(KEY_M)==true || getKeyState(KEY_m)==true) {
-        if (option_toggle)
+        if (config.opt_toggle_marks)
         {
             if (get_grid(guess, pcursor) == mark_state_old) {
                 doMark(pcursor, mark_state_new, false);
@@ -444,6 +458,14 @@ bool checkRepeatableActions(XY* pcursor)
     return repeatable;
 }
 
+int stepCursorPos(int pos, int delta)
+{
+    int next = pos + delta;
+    if (next < 0) return config.opt_cursor_wrap ? dims.gs - 1 : 0;
+    if (next >= dims.gs) return config.opt_cursor_wrap ? 0 : dims.gs - 1;
+    return next;
+}
+
 bool bPressed = false;
 // For each type of key execute action
 bool doActions(int vkey, XY* pcursor)
@@ -455,7 +477,7 @@ bool doActions(int vkey, XY* pcursor)
             if (getKeyState(KEY_DOWN)==true)
             {
                 cursorClear(pcursor);
-                pcursor->y = (pcursor->y + 1) % dims.gs;
+                pcursor->y = stepCursorPos(pcursor->y, 1);
                 cursorDraw(pcursor);
                 if (checkRepeatableActions(pcursor)) {
                     holdCount++;
@@ -468,7 +490,7 @@ bool doActions(int vkey, XY* pcursor)
             if (getKeyState(KEY_UP)==true)
             {
                 cursorClear(pcursor);
-                pcursor->y = (pcursor->y - 1 + dims.gs) % dims.gs;
+                pcursor->y = stepCursorPos(pcursor->y, -1);
                 cursorDraw(pcursor);
                 if (checkRepeatableActions(pcursor)) {
                     holdCount++;
@@ -481,7 +503,7 @@ bool doActions(int vkey, XY* pcursor)
             if (getKeyState(KEY_RIGHT)==true)
             {
                 cursorClear(pcursor);
-                pcursor->x = (pcursor->x + 1) % dims.gs;
+                pcursor->x = stepCursorPos(pcursor->x, 1);
                 cursorDraw(pcursor);
                 if (checkRepeatableActions(pcursor)) {
                     holdCount++;
@@ -494,7 +516,7 @@ bool doActions(int vkey, XY* pcursor)
             if (getKeyState(KEY_LEFT)==true)
             {
                 cursorClear(pcursor);
-                pcursor->x = (pcursor->x - 1 + dims.gs) % dims.gs;
+                pcursor->x = stepCursorPos(pcursor->x, -1);
                 cursorDraw(pcursor);
                 if (checkRepeatableActions(pcursor)) {
                     holdCount++;
@@ -510,7 +532,7 @@ bool doActions(int vkey, XY* pcursor)
                 if (!bPressed)  // No repeat, it messes with the toggle
                 {
                     bPressed=true;
-                    if (option_toggle)
+                    if (config.opt_toggle_marks)
                     {
                         mark_state_old = get_grid(guess, pcursor);
                         if (mark_state_old == SQ_CROSS)
@@ -536,7 +558,7 @@ bool doActions(int vkey, XY* pcursor)
                 if (!bPressed)  // No repeat
                 {
                     bPressed=true;
-                    if (option_toggle)
+                    if (config.opt_toggle_marks)
                     {
                         mark_state_old = get_grid(guess, pcursor);
                         if (mark_state_old == SQ_FILL)
@@ -781,8 +803,10 @@ void drawScreen(bool recalcCounts)
     refreshBoard(guess);
     refreshGreyed(guess, row_counts, col_counts);
     refreshCounts(grid, row_counts, col_counts);
-    viewMini(guess);
-    TAB(2,7);setColours(WHITE,BLACK);printf("CLUE: %s",puzzinfo[current_puzzid-1].clue);
+    if (config.opt_show_minimap) viewMini(guess);
+    if (config.opt_show_clue) {
+        TAB(2,7);setColours(WHITE,BLACK);printf("CLUE: %s",puzzinfo[current_puzzid-1].clue);
+    }
 }
 
 void showFinalBitmap(int id, int X, int Y, int MS)
@@ -1168,6 +1192,19 @@ void loadOptions(const char *fname)
             config.opt_auto_grey = atoi(buff + 10) != 0;
         } else if (strncmp(buff, "auto_complete=", 14) == 0) {
             config.opt_auto_complete = atoi(buff + 14) != 0;
+        } else if (strncmp(buff, "toggle_marks=", 13) == 0) {
+            config.opt_toggle_marks = atoi(buff + 13) != 0;
+        } else if (strncmp(buff, "show_minimap=", 13) == 0) {
+            config.opt_show_minimap = atoi(buff + 13) != 0;
+        } else if (strncmp(buff, "show_clue=", 10) == 0) {
+            config.opt_show_clue = atoi(buff + 10) != 0;
+        } else if (strncmp(buff, "cursor_wrap=", 12) == 0) {
+            config.opt_cursor_wrap = atoi(buff + 12) != 0;
+        } else if (strncmp(buff, "key_repeat=", 11) == 0) {
+            int lvl = atoi(buff + 11);
+            if (lvl < 0) lvl = 0;
+            if (lvl >= NUM_KEY_REPEAT_PRESETS) lvl = NUM_KEY_REPEAT_PRESETS - 1;
+            config.opt_key_repeat = lvl;
         }
     }
     fclose(fptr);
@@ -1179,8 +1216,21 @@ bool saveOptions(const char *fname)
     if (!fptr) return false;
     fprintf(fptr, "auto_grey=%d\n", config.opt_auto_grey ? 1 : 0);
     fprintf(fptr, "auto_complete=%d\n", config.opt_auto_complete ? 1 : 0);
+    fprintf(fptr, "toggle_marks=%d\n", config.opt_toggle_marks ? 1 : 0);
+    fprintf(fptr, "show_minimap=%d\n", config.opt_show_minimap ? 1 : 0);
+    fprintf(fptr, "show_clue=%d\n", config.opt_show_clue ? 1 : 0);
+    fprintf(fptr, "cursor_wrap=%d\n", config.opt_cursor_wrap ? 1 : 0);
+    fprintf(fptr, "key_repeat=%d\n", config.opt_key_repeat);
     fclose(fptr);
     return true;
+}
+
+void applyKeyRepeatSetting()
+{
+    if (config.opt_key_repeat < 0) config.opt_key_repeat = 0;
+    if (config.opt_key_repeat >= NUM_KEY_REPEAT_PRESETS) config.opt_key_repeat = NUM_KEY_REPEAT_PRESETS - 1;
+    const KEYREPEAT* preset = &keyRepeatPresets[config.opt_key_repeat];
+    vdp_keyboard_control(preset->delay, preset->rate, getsysvar_keyled());
 }
 
 bool createGrids(int GS)
@@ -1571,28 +1621,28 @@ void showHelp(bool bDrawScreen)
     if (bDrawScreen) drawScreen(false);
 }
 
-void drawOptionLine(int vline, int boxWidth, const char *label, bool on, bool selected)
+void drawOptionLine(int vline, int boxWidth, const char *label, const char *value, bool selected, int valueCol)
 {
-    int col = (boxWidth - 44) / 2;
+    int col = (boxWidth - 46) / 2;
     if (col < 1) col = 1;
     TAB(col, vline);
     setColours(selected ? BRIGHT_CYAN : WHITE, BLACK);
     printf("%c ", selected ? '>' : ' ');
     printf("%s", label);
     int len = strlen(label);
-    while (len < 30) {
+    while (len < 28) {
         printf(" ");
         len++;
     }
-    setColours(on ? BRIGHT_GREEN : BRIGHT_RED, BLACK);
-    printf("[ %s ]", on ? "ON " : "OFF");
+    setColours(valueCol, BLACK);
+    printf("[ %s ]", value);
 }
 
 void showOptions(bool bDrawScreen)
 {
     CLS;
     int boxWidth = 60;
-    int boxHeight = 24;
+    int boxHeight = 34;
     if (boxWidth > dims.scrWidthChars - 2) boxWidth = dims.scrWidthChars - 2;
     if (boxHeight > dims.scrHeightChars - 2) boxHeight = dims.scrHeightChars - 2;
 
@@ -1606,32 +1656,66 @@ void showOptions(bool bDrawScreen)
         setColours(WHITE, BLACK);
         centreTextInWidth("Options are saved automatically", 5, boxWidth);
 
-        drawOptionLine(9, boxWidth, "Grey out completed clues", config.opt_auto_grey, sel == 0);
-        setColours(WHITE, BLACK);
-        centreTextInWidth("Dims clue numbers once they are satisfied.", 10, boxWidth);
+        if (config.opt_key_repeat < 0) config.opt_key_repeat = 0;
+        if (config.opt_key_repeat >= NUM_KEY_REPEAT_PRESETS) config.opt_key_repeat = NUM_KEY_REPEAT_PRESETS - 1;
 
-        drawOptionLine(12, boxWidth, "Auto-cross completed lines", config.opt_auto_complete, sel == 1);
+        drawOptionLine(9, boxWidth, "Grey out completed clues",
+                config.opt_auto_grey ? "ON" : "OFF", sel == 0,
+                config.opt_auto_grey ? BRIGHT_GREEN : BRIGHT_RED);
+        drawOptionLine(11, boxWidth, "Auto-cross completed lines",
+                config.opt_auto_complete ? "ON" : "OFF", sel == 1,
+                config.opt_auto_complete ? BRIGHT_GREEN : BRIGHT_RED);
+        drawOptionLine(13, boxWidth, "Toggle marking mode",
+                config.opt_toggle_marks ? "ON" : "OFF", sel == 2,
+                config.opt_toggle_marks ? BRIGHT_GREEN : BRIGHT_RED);
+        drawOptionLine(15, boxWidth, "Show mini-map",
+                config.opt_show_minimap ? "ON" : "OFF", sel == 3,
+                config.opt_show_minimap ? BRIGHT_GREEN : BRIGHT_RED);
+        drawOptionLine(17, boxWidth, "Show clue",
+                config.opt_show_clue ? "ON" : "OFF", sel == 4,
+                config.opt_show_clue ? BRIGHT_GREEN : BRIGHT_RED);
+        drawOptionLine(19, boxWidth, "Cursor wraps at edges",
+                config.opt_cursor_wrap ? "ON" : "OFF", sel == 5,
+                config.opt_cursor_wrap ? BRIGHT_GREEN : BRIGHT_RED);
+        drawOptionLine(21, boxWidth, "Key-repeat speed",
+                keyRepeatPresets[config.opt_key_repeat].name, sel == 6,
+                BRIGHT_YELLOW);
+
+        const char *desc;
+        switch (sel) {
+            case 0: desc = "Dims clue numbers once they are satisfied."; break;
+            case 1: desc = "Adds crosses to the rest of a finished line."; break;
+            case 2: desc = config.opt_toggle_marks ? "Pressing a mark again clears it." : "Mark keys always set; D erases."; break;
+            case 3: desc = "Shows a small preview of the board."; break;
+            case 4: desc = "Shows the puzzle clue under the logo."; break;
+            case 5: desc = config.opt_cursor_wrap ? "Moving past an edge wraps around." : "Cursor stops at the grid edges."; break;
+            default: desc = "How fast a held key repeats."; break;
+        }
         setColours(WHITE, BLACK);
-        centreTextInWidth("Adds crosses to the rest of a finished line.", 13, boxWidth);
+        centreTextInWidth((char*)desc, 24, boxWidth);
 
         setColours(BRIGHT_YELLOW, BLACK);
-        centreTextInWidth("Up/Down: select  Space/Enter: toggle", 17, boxWidth);
-        centreTextInWidth("Q or ESC: close", 19, boxWidth);
+        centreTextInWidth("Up/Down: select  Space/Enter: change", 27, boxWidth);
+        centreTextInWidth("Left/Right: adjust  Q or ESC: close", 29, boxWidth);
 
         uint8_t vkey = wait_for_any_key_press();
+        int dir = 0;
         switch (vkey) {
             case KEY_UP:
+                sel = (sel + 6) % 7;
+                break;
             case KEY_DOWN:
-                sel = 1 - sel;
+                sel = (sel + 1) % 7;
+                break;
+            case KEY_LEFT:
+                dir = -1;
+                break;
+            case KEY_RIGHT:
+                dir = 1;
                 break;
             case KEY_space:
             case KEY_enter:
-                if (sel == 0) {
-                    config.opt_auto_grey = !config.opt_auto_grey;
-                } else {
-                    config.opt_auto_complete = !config.opt_auto_complete;
-                }
-                saveOptions("user/options.cfg");
+                dir = 1;
                 break;
             case KEY_Q:
             case KEY_q:
@@ -1641,6 +1725,22 @@ void showOptions(bool bDrawScreen)
             default:
                 break;
         }
+        if (dir != 0) {
+            switch (sel) {
+                case 0: config.opt_auto_grey = !config.opt_auto_grey; break;
+                case 1: config.opt_auto_complete = !config.opt_auto_complete; break;
+                case 2: config.opt_toggle_marks = !config.opt_toggle_marks; break;
+                case 3: config.opt_show_minimap = !config.opt_show_minimap; break;
+                case 4: config.opt_show_clue = !config.opt_show_clue; break;
+                case 5: config.opt_cursor_wrap = !config.opt_cursor_wrap; break;
+                case 6:
+                    config.opt_key_repeat = (config.opt_key_repeat + dir + NUM_KEY_REPEAT_PRESETS) % NUM_KEY_REPEAT_PRESETS;
+                    applyKeyRepeatSetting();
+                    break;
+            }
+            saveOptions("user/options.cfg");
+        }
+        if (!done) clearKeyBuffer(120);
     }
     vdp_reset_viewports();
     vdp_set_text_viewport(0, dims.scrHeightChars, dims.scrWidthChars, 0);

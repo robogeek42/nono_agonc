@@ -104,6 +104,11 @@ typedef struct {
     int col_memob;      // memo B
     bool opt_auto_grey;      // grey out completed clues
     bool opt_auto_complete;  // auto-cross completed lines
+    bool opt_toggle_marks;   // repeated mark press toggles the mark
+    bool opt_show_minimap;   // show the mini-map preview
+    bool opt_show_clue;      // show the puzzle clue under the logo
+    bool opt_cursor_wrap;    // wrap cursor at grid edges
+    int opt_key_repeat;      // key repeat speed preset
 } CONFIG;
 
 typedef struct {

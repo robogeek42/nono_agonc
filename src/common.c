@@ -157,6 +157,11 @@ void init_config()
     config.col_memob = 13;
     config.opt_auto_grey = true;
     config.opt_auto_complete = true;
+    config.opt_toggle_marks = true;
+    config.opt_show_minimap = true;
+    config.opt_show_clue = true;
+    config.opt_cursor_wrap = true;
+    config.opt_key_repeat = 1; // normal
 }
 
 void draw_grid() 
@@ -312,12 +317,14 @@ void redrawGridSquare(uint8_t* grid, XY* pos)
             break;
     }
     // Mini map
-    vdp_gcol(0, g==SQ_FILL ? config.col_mark : config.col_gridbg);
-    vdp_filled_rectangle(
-            dims.moffx + pos->x * dims.mscl,
-            dims.moffy + pos->y * dims.mscl, 
-            dims.moffx + pos->x * dims.mscl + dims.mscl - 1,
-            dims.moffy + pos->y * dims.mscl + dims.mscl - 1);
+    if (config.opt_show_minimap) {
+        vdp_gcol(0, g==SQ_FILL ? config.col_mark : config.col_gridbg);
+        vdp_filled_rectangle(
+                dims.moffx + pos->x * dims.mscl,
+                dims.moffy + pos->y * dims.mscl,
+                dims.moffx + pos->x * dims.mscl + dims.mscl - 1,
+                dims.moffy + pos->y * dims.mscl + dims.mscl - 1);
+    }
 }
 
 // Access functions to grid arrays
