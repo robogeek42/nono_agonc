@@ -55,6 +55,7 @@ int loadDialogGUI(int cid);
 int loadFileInfo(char* puzzles_fname);
 int loadUserInfo(char* userinfo_fname);
 int writeUserInfo(char *userinfo_fname);
+void loadPuzzleGuess(int idx);
 bool createGrids(int GS);
 void deleteRowColCounts();
 void redraw_screen(uint8_t* g);
@@ -228,9 +229,8 @@ int main(int argc, char **argv) {
                 strcpy(&(filename[5]), puzzinfo[current_puzzid-1].fname);
 
                 loadBoard(grid, filename);
-                // and user saved state
-                sprintf(sbuff,"user/%04d.save", current_puzzid);
-                loadBoard(guess, sbuff);
+                // and user saved state (or show the completed puzzle)
+                loadPuzzleGuess(current_puzzid-1);
                 
                 drawScreen(true);
                 bSavedGameLoaded = true;
@@ -416,10 +416,16 @@ bool autoCrossCompletedLines()
 // Change a square
 void doMark(XY* pcursor, uint8_t type, bool noCursorChange)
 {
+    uint8_t old_state = get_grid(guess, pcursor);
+    if (old_state != type && current_puzzid > 0 &&
+            puzzinfo[current_puzzid-1].state == PUZ_DONE) {
+        puzzinfo[current_puzzid-1].state = PUZ_INPROG;
+    }
+
     currentUndoGroup = nextUndoGroup++;
     if (nextUndoGroup == 0) nextUndoGroup = 1;
     if (!noCursorChange) cursorClear(pcursor);
-    addUndo(pcursor->x, pcursor->y, get_grid(guess, pcursor), type);
+    addUndo(pcursor->x, pcursor->y, old_state, type);
     set_grid(guess, pcursor, type);
     redrawGridSquare(guess, pcursor);
 
@@ -702,6 +708,12 @@ bool doActions(int vkey, XY* pcursor)
                 {
                     memset(guess, 0, dims.gs * dims.gs);
                     clearUndoList();
+                    if (puzzinfo[current_puzzid-1].state == PUZ_DONE) {
+                        puzzinfo[current_puzzid-1].state = PUZ_INPROG;
+                    }
+                    sprintf(sbuff,"user/%04d.save", current_puzzid);
+                    saveBoard(guess, sbuff);
+                    writeUserInfo("user/user.txt");
 
                     pcursor->x = 0;
                     pcursor->y = 0;
@@ -1186,6 +1198,16 @@ void showFinalBitmap(int id, int X, int Y, int MS)
     vdp_draw_bitmap(X, Y);
 }
 
+void loadPuzzleGuess(int idx)
+{
+    if (puzzinfo[idx].state == PUZ_DONE) {
+        memcpy(guess, grid, dims.gs * dims.gs);
+    } else {
+        sprintf(sbuff, "user/%04d.save", puzzinfo[idx].id);
+        loadBoard(guess, sbuff);
+    }
+}
+
 void displayPuzzleGrid(int fromID, int picgrid_size, int picgrid_w, int picgrid_h)
 {
     int pic_row = 0, pic_col = 0;
@@ -1435,11 +1457,10 @@ int loadDialogGUI(int cid)
                 waitForAnyInput();
                 return -1; // Error
             }
-            // and user saved state
+            // and user saved state (or show the completed puzzle)
             if (!bClearPuzzleOnLoad)
             {
-                sprintf(sbuff,"user/%04d.save", puzzinfo[selid].id);
-                loadBoard(guess, sbuff);
+                loadPuzzleGuess(selid);
             }
             drawScreen(true);
 
@@ -1656,6 +1677,7 @@ bool checkWin()
             clearKeyBuffer(300);
 
             puzzinfo[current_puzzid-1].state = PUZ_DONE;
+            writeUserInfo("user/user.txt");
 
             // Display completed bitmap
             int MS = 40;
