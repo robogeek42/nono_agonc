@@ -260,6 +260,12 @@ void doMark(XY* pcursor, uint8_t type, bool noCursorChange)
     addUndo(pcursor->x, pcursor->y, get_grid(guess, pcursor), type);
     set_grid(guess, pcursor, type);
     redrawGridSquare(guess, pcursor);
+
+    updateGreyed(pcursor, guess, grid, row_counts, col_counts);
+    //refreshCounts(grid, row_counts, col_counts);
+    show_row_run(grid, pcursor->y, row_counts);
+    show_column_run(grid, pcursor->x, col_counts);
+
     if (type==SQ_FILL || type==SQ_CROSS) 
     {
         if (checkWin())
