@@ -102,6 +102,8 @@ typedef struct {
     int col_cursor;     // Cursor colour
     int col_memoa;      // memo A
     int col_memob;      // memo B
+    bool opt_auto_grey;      // grey out completed clues
+    bool opt_auto_complete;  // auto-cross completed lines
 } CONFIG;
 
 typedef struct {

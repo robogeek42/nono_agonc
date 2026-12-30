@@ -155,6 +155,8 @@ void init_config()
     config.col_cursor = 9;
     config.col_memoa = 14;
     config.col_memob = 13;
+    config.opt_auto_grey = true;
+    config.opt_auto_complete = true;
 }
 
 void draw_grid() 
@@ -386,7 +388,7 @@ void show_column_run(uint8_t* grid, int col, uint8_t** col_counts)
     int num_runs = 0;
     for (int n = 0; n < dims.gs; n++) {
         uint8_t count = counts[n] & 0x7F; // bit 8 is if it is greyed out
-        uint8_t greyed = counts[n] & 0x80; 
+        uint8_t greyed = config.opt_auto_grey ? (counts[n] & 0x80) : 0;
         if (count > 0) {
             if (count > 9) {
                 vdp_set_graphics_colour(0, greyed!=0?YELLOW:BRIGHT_YELLOW);
@@ -471,7 +473,7 @@ void show_row_run(uint8_t* grid, int row, uint8_t** row_counts)
     for (int n = 0; n < dims.gs; n++) {
         // bit 8 is set if it is greyed out
         uint8_t count = counts[n] & 0x7F;
-        uint8_t greyed = counts[n] & 0x80; 
+        uint8_t greyed = config.opt_auto_grey ? (counts[n] & 0x80) : 0;
         if (count > 0) {
             if (count>9) {
                 vdp_set_graphics_colour(0, greyed!=0?YELLOW:BRIGHT_YELLOW);

@@ -70,6 +70,10 @@ void printUndoList();
 void helpLine(int vline, char *keystr, char *descstr);
 void helpLine2(int vline, char *keystr, char *descstr, char*descstr2);
 void showHelp(bool bDrawScreen);
+void showOptions(bool bDrawScreen);
+void drawOptionLine(int vline, int boxWidth, const char *label, bool on, bool selected);
+void loadOptions(const char *fname);
+bool saveOptions(const char *fname);
 void debugPrep(int X, int Y, int W, int H, int COL);
 void clearMemoMarks();
 
@@ -110,6 +114,7 @@ int main(int argc, char **argv) {
 
     // Init a struct to hold config info
     init_config();
+    loadOptions("user/options.cfg");
 
     // Load the puzzle data and user completed game info
     num_puzz = loadFileInfo("data/puzzles.txt");
@@ -145,7 +150,7 @@ int main(int argc, char **argv) {
             setColours(WHITE, BLACK);
             centreText("a picture puzzle game for the Agon", 9);
             setColours(BRIGHT_YELLOW, BLACK);
-            centreText("Press H for Help, Q to quit, any other key to start", dims.scrHeightChars-10);
+            centreText("Press H for Help, O for Options, Q to quit, any other key to start", dims.scrHeightChars-10);
             if (bSavedGame) {
                 setColours(BRIGHT_WHITE, BLACK);
                 sprintf(sbuff, "[R to resume last save #%d]",savedGameID);
@@ -160,6 +165,11 @@ int main(int argc, char **argv) {
             if (vkey == KEY_H || vkey == KEY_h) {
                 clearKeyBuffer(300);
                 showHelp(false);
+                vkey = 0;
+            }
+            if (vkey == KEY_O || vkey == KEY_o) {
+                clearKeyBuffer(300);
+                showOptions(false);
                 vkey = 0;
             }
             if (vkey == KEY_Q || vkey == KEY_q) {
@@ -259,6 +269,8 @@ prog_exit:
 // These are trivially complete, so no undo entries are created.
 void autoCrossBlankLines()
 {
+    if (!config.opt_auto_complete) return;
+
     for (int y = 0; y < dims.gs; y++) {
         bool blank = true;
         for (int k = 0; k < dims.gs; k++) {
@@ -330,6 +342,8 @@ int autoCrossLine(bool isRow, int line)
 // crosses closing runs in other lines.
 bool autoCrossCompletedLines()
 {
+    if (!config.opt_auto_complete) return false;
+
     bool anyChange = false;
     bool changed = true;
     while (changed) {
@@ -710,6 +724,17 @@ bool doActions(int vkey, XY* pcursor)
                 clearKeyBuffer(300);
             }
             break;
+        case KEY_O:
+        case KEY_o:
+            if (getKeyState(KEY_O)==true || getKeyState(KEY_o)==true)
+            {
+                clearKeyBuffer(300);
+
+                showOptions(true);
+                cursorDraw(pcursor);
+                clearKeyBuffer(300);
+            }
+            break;
         case KEY_S:
         case KEY_s:
             if (getKeyState(KEY_S)==true || getKeyState(KEY_s)==true)
@@ -969,6 +994,14 @@ int loadDialogGUI(int cid)
                     CLS;
                     displayPuzzleGrid(0, picgrid_size, picgrid_w, picgrid_h);
                     break;
+                case KEY_O:
+                case KEY_o:
+                    clearKeyBuffer(300);
+                    showOptions(false);
+                    clearKeyStates();
+                    CLS;
+                    displayPuzzleGrid(0, picgrid_size, picgrid_w, picgrid_h);
+                    break;
                 case KEY_R:
                 case KEY_r:
                     clearKeyBuffer(300);
@@ -1122,6 +1155,32 @@ int writeUserInfo(char *userinfo_fname)
         fclose(fptr);
     }
     return 0;
+}
+
+void loadOptions(const char *fname)
+{
+    char buff[48];
+    FILE* fptr = fopen(fname, "r");
+    if (!fptr) return;
+    while (fgets(buff, sizeof(buff), fptr))
+    {
+        if (strncmp(buff, "auto_grey=", 10) == 0) {
+            config.opt_auto_grey = atoi(buff + 10) != 0;
+        } else if (strncmp(buff, "auto_complete=", 14) == 0) {
+            config.opt_auto_complete = atoi(buff + 14) != 0;
+        }
+    }
+    fclose(fptr);
+}
+
+bool saveOptions(const char *fname)
+{
+    FILE* fptr = fopen(fname, "w");
+    if (!fptr) return false;
+    fprintf(fptr, "auto_grey=%d\n", config.opt_auto_grey ? 1 : 0);
+    fprintf(fptr, "auto_complete=%d\n", config.opt_auto_complete ? 1 : 0);
+    fclose(fptr);
+    return true;
 }
 
 bool createGrids(int GS)
@@ -1499,12 +1558,90 @@ void showHelp(bool bDrawScreen)
     helpLine(vline, "K", "Clear memo marks"); vline+=2;
     helpLine(vline, "U / R", "Undo / Redo last operation"); vline+=2;
     helpLine(vline, "L", "Load new puzzle"); vline+=2;
+    helpLine(vline, "O", "Options"); vline+=2;
     helpLine2(vline, "S", "Save progress","Also saved on Quit"); vline+=2;
     helpLine(vline, "Q", "Quit"); vline+=2;
     
     setColours(BRIGHT_YELLOW, BLACK);
     centreTextInWidth("Press any key",boxHeight - 4, boxWidth);
     wait_for_any_key();
+    vdp_reset_viewports();
+    vdp_set_text_viewport(0, dims.scrHeightChars, dims.scrWidthChars, 0);
+    CLS;
+    if (bDrawScreen) drawScreen(false);
+}
+
+void drawOptionLine(int vline, int boxWidth, const char *label, bool on, bool selected)
+{
+    int col = (boxWidth - 44) / 2;
+    if (col < 1) col = 1;
+    TAB(col, vline);
+    setColours(selected ? BRIGHT_CYAN : WHITE, BLACK);
+    printf("%c ", selected ? '>' : ' ');
+    printf("%s", label);
+    int len = strlen(label);
+    while (len < 30) {
+        printf(" ");
+        len++;
+    }
+    setColours(on ? BRIGHT_GREEN : BRIGHT_RED, BLACK);
+    printf("[ %s ]", on ? "ON " : "OFF");
+}
+
+void showOptions(bool bDrawScreen)
+{
+    CLS;
+    int boxWidth = 60;
+    int boxHeight = 24;
+    if (boxWidth > dims.scrWidthChars - 2) boxWidth = dims.scrWidthChars - 2;
+    if (boxHeight > dims.scrHeightChars - 2) boxHeight = dims.scrHeightChars - 2;
+
+    int sel = 0;
+    bool done = false;
+    clearKeyBuffer(200);
+    while (!done) {
+        msgBoxModal(boxWidth, boxHeight, BRIGHT_CYAN, BRIGHT_YELLOW);
+        setColours(BRIGHT_CYAN, BLACK);
+        centreTextInWidth("OPTIONS", 3, boxWidth);
+        setColours(WHITE, BLACK);
+        centreTextInWidth("Options are saved automatically", 5, boxWidth);
+
+        drawOptionLine(9, boxWidth, "Grey out completed clues", config.opt_auto_grey, sel == 0);
+        setColours(WHITE, BLACK);
+        centreTextInWidth("Dims clue numbers once they are satisfied.", 10, boxWidth);
+
+        drawOptionLine(12, boxWidth, "Auto-cross completed lines", config.opt_auto_complete, sel == 1);
+        setColours(WHITE, BLACK);
+        centreTextInWidth("Adds crosses to the rest of a finished line.", 13, boxWidth);
+
+        setColours(BRIGHT_YELLOW, BLACK);
+        centreTextInWidth("Up/Down: select  Space/Enter: toggle", 17, boxWidth);
+        centreTextInWidth("Q or ESC: close", 19, boxWidth);
+
+        uint8_t vkey = wait_for_any_key_press();
+        switch (vkey) {
+            case KEY_UP:
+            case KEY_DOWN:
+                sel = 1 - sel;
+                break;
+            case KEY_space:
+            case KEY_enter:
+                if (sel == 0) {
+                    config.opt_auto_grey = !config.opt_auto_grey;
+                } else {
+                    config.opt_auto_complete = !config.opt_auto_complete;
+                }
+                saveOptions("user/options.cfg");
+                break;
+            case KEY_Q:
+            case KEY_q:
+            case KEY_escape:
+                done = true;
+                break;
+            default:
+                break;
+        }
+    }
     vdp_reset_viewports();
     vdp_set_text_viewport(0, dims.scrHeightChars, dims.scrWidthChars, 0);
     CLS;
