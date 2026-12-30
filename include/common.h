@@ -167,6 +167,7 @@ void refreshBoard(uint8_t* grid);
 void refreshCounts(uint8_t* grid, uint8_t** row_counts, uint8_t** col_counts);
 void calcCounts(uint8_t* grid, uint8_t** row_counts, uint8_t** col_counts);
 void updateGreyed(XY* ploc, uint8_t* guess, uint8_t* grid, uint8_t** row_counts,uint8_t** col_counts);
+void refreshGreyed(uint8_t* guess, uint8_t** row_counts, uint8_t** col_counts);
 
 void msgBoxModal(int width_chars, int height_chars, int border_col, int text_col);
 

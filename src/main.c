@@ -599,6 +599,7 @@ bool doActions(int vkey, XY* pcursor)
                 guess[0] = SQ_EMPTY;
                 refreshBoard(guess);
                 calcCounts(grid, row_counts, col_counts);
+                refreshGreyed(guess, row_counts, col_counts);
                 refreshCounts(grid, row_counts, col_counts);
             }
             break;
@@ -656,6 +657,7 @@ void drawScreen(bool recalcCounts)
     draw_grid();
     refreshBoard(guess);
     if (recalcCounts) calcCounts(grid, row_counts, col_counts);
+    refreshGreyed(guess, row_counts, col_counts);
     refreshCounts(grid, row_counts, col_counts);
     viewMini(guess);
     TAB(2,7);setColours(WHITE,BLACK);printf("CLUE: %s",puzzinfo[current_puzzid-1].clue);
@@ -1260,6 +1262,9 @@ bool undoAction(uint8_t *g)
     upos.y = ulist_current->y;
     set_grid(g, &upos, ulist_current->old_state);
     redrawGridSquare(g, &upos);
+    updateGreyed(&upos, g, grid, row_counts, col_counts);
+    show_row_run(grid, upos.y, row_counts);
+    show_column_run(grid, upos.x, col_counts);
 
     // move the undo current pointer to the previous entry
     ulist_current = ulist_current->prev;
@@ -1293,6 +1298,9 @@ bool replayUndoAction(uint8_t *g)
     upos.y = ul->y;
     set_grid(g, &upos, ul->new_state);
     redrawGridSquare(g, &upos);
+    updateGreyed(&upos, g, grid, row_counts, col_counts);
+    show_row_run(grid, upos.y, row_counts);
+    show_column_run(grid, upos.x, col_counts);
     // move the current pointer
     ulist_current = ul;
 

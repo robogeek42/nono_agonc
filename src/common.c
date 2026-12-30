@@ -501,13 +501,164 @@ void show_row_run(uint8_t* grid, int row, uint8_t** row_counts)
     }
 }
 
-void updateGreyed(XY* ploc, uint8_t* guess, uint8_t* grid, uint8_t** row_counts,uint8_t** col_counts)
+#define GREY_BIT 0x80
+#define MAX_LINE 32
+
+// Return the state of cell s in a line, scanning from the edge of the grid
+// towards the far side. This order matches the stored clue order, where
+// index 0 is the clue nearest the grid edge (rightmost for rows, bottom for
+// columns).
+static uint8_t lineCell(uint8_t* guess, bool isRow, int line, int s)
 {
-    uint8_t* ccounts = col_counts[ploc->x];
-    uint8_t* rcounts = row_counts[ploc->y];
-    // Test - update first count in each to be greyed out
-    //if (ccounts) ccounts[0] |= 0x80;
-    //if (rcounts) rcounts[0] |= 0x80;
+    XY p;
+    if (isRow) {
+        p.x = dims.gs - 1 - s;
+        p.y = line;
+    } else {
+        p.x = line;
+        p.y = dims.gs - 1 - s;
+    }
+    return get_grid(guess, &p);
+}
+
+// Recalculate the greyed bits for a single row or column based on the
+// player's current guess and the static clue counts in counts[].
+static void calcLineGreyed(uint8_t* guess, uint8_t* counts, bool isRow, int line)
+{
+    static uint8_t runLen[MAX_LINE];
+    static uint8_t runStart[MAX_LINE];
+    static uint8_t runEnd[MAX_LINE];
+    static uint8_t runClosed[MAX_LINE];
+    static uint8_t clueLen[MAX_LINE];
+    static uint8_t pre[MAX_LINE];
+    static uint8_t suf[MAX_LINE];
+    static uint8_t dp[MAX_LINE][MAX_LINE];
+
+    int n = dims.gs;
+
+    // Clear the grey bits and gather the clue lengths in order
+    int m = 0;
+    for (int i = 0; i < n; i++) {
+        counts[i] &= 0x7F;
+        if (counts[i] > 0) {
+            clueLen[m++] = counts[i];
+        }
+    }
+    if (m == 0) return;
+
+    // Find all maximal runs of filled squares in scan order
+    int nruns = 0;
+    int s = 0;
+    while (s < n) {
+        if (lineCell(guess, isRow, line, s) == SQ_FILL) {
+            int a = s;
+            while (s < n && lineCell(guess, isRow, line, s) == SQ_FILL) {
+                s++;
+            }
+            runStart[nruns] = a;
+            runEnd[nruns] = s - 1;
+            runLen[nruns] = s - a;
+            nruns++;
+        } else {
+            s++;
+        }
+    }
+    if (nruns == 0) return;
+
+    // If the runs exactly match the clues in order, the whole line is
+    // satisfied even if the player has not marked the surrounding crosses.
+    bool allMatch = (nruns == m);
+    if (allMatch) {
+        for (int i = 0; i < nruns; i++) {
+            if (runLen[i] != clueLen[i]) {
+                allMatch = false;
+                break;
+            }
+        }
+    }
+    if (allMatch) {
+        for (int k = 0; k < m; k++) {
+            counts[k] |= GREY_BIT;
+        }
+        return;
+    }
+
+    // A run is complete only when bounded by the edge or a cross on both sides
+    for (int i = 0; i < nruns; i++) {
+        bool startClosed = (runStart[i] == 0) ||
+            (lineCell(guess, isRow, line, runStart[i] - 1) == SQ_CROSS);
+        bool endClosed = (runEnd[i] == n - 1) ||
+            (lineCell(guess, isRow, line, runEnd[i] + 1) == SQ_CROSS);
+        runClosed[i] = startClosed && endClosed;
+    }
+
+    // Minimum cells required before/after clue k for all other clues to fit
+    pre[0] = 0;
+    for (int k = 1; k < m; k++) {
+        pre[k] = pre[k - 1] + clueLen[k - 1] + 1;
+    }
+    suf[m - 1] = 0;
+    for (int k = m - 2; k >= 0; k--) {
+        suf[k] = suf[k + 1] + clueLen[k + 1] + 1;
+    }
+
+    // Match runs to clues in order, allowing for unfinished runs or clues
+    // that have not been started yet. dp[i][k] is the maximum number of
+    // matches using runs i.. and clues k..
+    for (int k = 0; k <= m; k++) dp[nruns][k] = 0;
+    for (int i = 0; i <= nruns; i++) dp[i][m] = 0;
+    for (int i = nruns - 1; i >= 0; i--) {
+        for (int k = m - 1; k >= 0; k--) {
+            uint8_t best = dp[i + 1][k];
+            if (dp[i][k + 1] > best) best = dp[i][k + 1];
+            if (runLen[i] == clueLen[k] &&
+                runStart[i] >= pre[k] &&
+                (n - 1 - runEnd[i]) >= suf[k]) {
+                uint8_t cand = 1 + dp[i + 1][k + 1];
+                if (cand > best) best = cand;
+            }
+            dp[i][k] = best;
+        }
+    }
+
+    // Walk the optimal matching and grey out completed clues
+    int i = 0;
+    int k = 0;
+    while (i < nruns && k < m) {
+        if (runLen[i] == clueLen[k] &&
+            runStart[i] >= pre[k] &&
+            (n - 1 - runEnd[i]) >= suf[k] &&
+            dp[i][k] == 1 + dp[i + 1][k + 1]) {
+            if (runClosed[i]) {
+                counts[k] |= GREY_BIT;
+            }
+            i++;
+            k++;
+        } else if (dp[i][k] == dp[i][k + 1]) {
+            k++;
+        } else {
+            i++;
+        }
+    }
+}
+
+// Update the greyed state for the row and column containing ploc
+void updateGreyed(XY* ploc, uint8_t* guess, uint8_t* grid, uint8_t** row_counts, uint8_t** col_counts)
+{
+    (void)grid;
+    calcLineGreyed(guess, row_counts[ploc->y], true, ploc->y);
+    calcLineGreyed(guess, col_counts[ploc->x], false, ploc->x);
+}
+
+// Recalculate the greyed state for every row and column
+void refreshGreyed(uint8_t* guess, uint8_t** row_counts, uint8_t** col_counts)
+{
+    for (int y = 0; y < dims.gs; y++) {
+        calcLineGreyed(guess, row_counts[y], true, y);
+    }
+    for (int x = 0; x < dims.gs; x++) {
+        calcLineGreyed(guess, col_counts[x], false, x);
+    }
 }
 
 bool saveBoard(uint8_t *grid, char* fname) 
