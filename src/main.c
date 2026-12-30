@@ -253,9 +253,10 @@ int main(int argc, char **argv) {
             exit = doActions(vkey, &cursor);
 
             // Show Hold Count
-            debugPrep(dims.scrWidthChars - 3, 1, 2, 1, BRIGHT_WHITE);
+            // Clear enough width for "Hold Count: 00" (plus 3-digit counts)
+            debugPrep(dims.scrWidthChars - 16, 1, 15, 1, BRIGHT_WHITE);
             if (holdCount > 0) {
-                printf("%02d",holdCount);
+                printf("Hold Count: %02d",holdCount);
             }
         } while (!exit);
 
@@ -476,52 +477,64 @@ bool doActions(int vkey, XY* pcursor)
         case KEY_DOWN:
             if (getKeyState(KEY_DOWN)==true)
             {
-                cursorClear(pcursor);
-                pcursor->y = stepCursorPos(pcursor->y, 1);
-                cursorDraw(pcursor);
-                if (checkRepeatableActions(pcursor)) {
-                    holdCount++;
-                } else {
-                    holdCount = 0;
+                int next = stepCursorPos(pcursor->y, 1);
+                if (next != pcursor->y) {
+                    cursorClear(pcursor);
+                    pcursor->y = next;
+                    cursorDraw(pcursor);
+                    if (checkRepeatableActions(pcursor)) {
+                        holdCount++;
+                    } else {
+                        holdCount = 0;
+                    }
                 }
             }
             break;
         case KEY_UP:
             if (getKeyState(KEY_UP)==true)
             {
-                cursorClear(pcursor);
-                pcursor->y = stepCursorPos(pcursor->y, -1);
-                cursorDraw(pcursor);
-                if (checkRepeatableActions(pcursor)) {
-                    holdCount++;
-                } else {
-                    holdCount = 0;
+                int next = stepCursorPos(pcursor->y, -1);
+                if (next != pcursor->y) {
+                    cursorClear(pcursor);
+                    pcursor->y = next;
+                    cursorDraw(pcursor);
+                    if (checkRepeatableActions(pcursor)) {
+                        holdCount++;
+                    } else {
+                        holdCount = 0;
+                    }
                 }
             }
             break;
         case KEY_RIGHT:
             if (getKeyState(KEY_RIGHT)==true)
             {
-                cursorClear(pcursor);
-                pcursor->x = stepCursorPos(pcursor->x, 1);
-                cursorDraw(pcursor);
-                if (checkRepeatableActions(pcursor)) {
-                    holdCount++;
-                } else {
-                    holdCount = 0;
+                int next = stepCursorPos(pcursor->x, 1);
+                if (next != pcursor->x) {
+                    cursorClear(pcursor);
+                    pcursor->x = next;
+                    cursorDraw(pcursor);
+                    if (checkRepeatableActions(pcursor)) {
+                        holdCount++;
+                    } else {
+                        holdCount = 0;
+                    }
                 }
             }
             break;
         case KEY_LEFT:
             if (getKeyState(KEY_LEFT)==true)
             {
-                cursorClear(pcursor);
-                pcursor->x = stepCursorPos(pcursor->x, -1);
-                cursorDraw(pcursor);
-                if (checkRepeatableActions(pcursor)) {
-                    holdCount++;
-                } else {
-                    holdCount = 0;
+                int next = stepCursorPos(pcursor->x, -1);
+                if (next != pcursor->x) {
+                    cursorClear(pcursor);
+                    pcursor->x = next;
+                    cursorDraw(pcursor);
+                    if (checkRepeatableActions(pcursor)) {
+                        holdCount++;
+                    } else {
+                        holdCount = 0;
+                    }
                 }
             }
             break;
@@ -548,6 +561,7 @@ bool doActions(int vkey, XY* pcursor)
                 }
             } else {
                 bPressed=false;
+                holdCount=0;
             }
             break;
         case KEY_space:
@@ -574,6 +588,7 @@ bool doActions(int vkey, XY* pcursor)
                 }
             } else {
                 bPressed=false;
+                holdCount=0;
             }
             break;
         case KEY_delete:
@@ -581,19 +596,40 @@ bool doActions(int vkey, XY* pcursor)
         case KEY_d:
             if (getKeyState(KEY_delete)==true || getKeyState(KEY_D)==true || getKeyState(KEY_d)==true)
             {
-                doMark(pcursor, SQ_EMPTY, false); holdCount=1;
+                if (!bPressed)
+                {
+                    bPressed=true;
+                    doMark(pcursor, SQ_EMPTY, false); holdCount=1;
+                }
+            } else {
+                bPressed=false;
+                holdCount=0;
             }
             break;
         case KEY_1:
             if (getKeyState(KEY_1)==true)
             {
-                doMark(pcursor, SQ_MEMOA, false); holdCount=1;
+                if (!bPressed)
+                {
+                    bPressed=true;
+                    doMark(pcursor, SQ_MEMOA, false); holdCount=1;
+                }
+            } else {
+                bPressed=false;
+                holdCount=0;
             }
             break;
         case KEY_2:
             if (getKeyState(KEY_2)==true)
             {
-                doMark(pcursor, SQ_MEMOB, false); holdCount=1;
+                if (!bPressed)
+                {
+                    bPressed=true;
+                    doMark(pcursor, SQ_MEMOB, false); holdCount=1;
+                }
+            } else {
+                bPressed=false;
+                holdCount=0;
             }
             break;
         case KEY_K:
@@ -610,11 +646,14 @@ bool doActions(int vkey, XY* pcursor)
             // Z key can be used to count spaces without changing them
             if (getKeyState(KEY_Z)==true || getKeyState(KEY_z)==true)
             {
-                if (checkRepeatableActions(pcursor)) {
-                    holdCount++;
-                } else {
-                    holdCount = 0;
+                if (!bPressed)
+                {
+                    bPressed=true;
+                    holdCount=1;
                 }
+            } else {
+                bPressed=false;
+                holdCount=0;
             }
             break;
         case KEY_C:
