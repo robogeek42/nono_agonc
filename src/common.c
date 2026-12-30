@@ -501,7 +501,6 @@ void show_row_run(uint8_t* grid, int row, uint8_t** row_counts)
     }
 }
 
-#define GREY_BIT 0x80
 #define MAX_LINE 32
 
 // Return the state of cell s in a line, scanning from the edge of the grid
@@ -659,6 +658,18 @@ void refreshGreyed(uint8_t* guess, uint8_t** row_counts, uint8_t** col_counts)
     for (int x = 0; x < dims.gs; x++) {
         calcLineGreyed(guess, col_counts[x], false, x);
     }
+}
+
+// A line is complete when it has at least one clue and every clue is greyed
+bool isLineComplete(uint8_t* counts)
+{
+    bool hasClue = false;
+    for (int i = 0; i < dims.gs; i++) {
+        if ((counts[i] & 0x7F) == 0) continue;
+        hasClue = true;
+        if (!(counts[i] & GREY_BIT)) return false;
+    }
+    return hasClue;
 }
 
 bool saveBoard(uint8_t *grid, char* fname) 

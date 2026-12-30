@@ -56,6 +56,8 @@ void deleteRowColCounts();
 void redraw_screen(uint8_t* g);
 bool checkWin();
 
+int autoCrossLine(bool isRow, int line);
+bool autoCrossCompletedLines();
 bool addUndo(uint8_t x, uint8_t y, uint8_t old_state, uint8_t new_state);
 bool deleteList(ULENTRY* ulfrom);
 bool undoAction(uint8_t *grid);
@@ -253,6 +255,60 @@ prog_exit:
     return 0; 
 }
 
+// Fill remaining empty or memo squares in a line with crosses.
+// Returns the number of squares changed.
+int autoCrossLine(bool isRow, int line)
+{
+    int changed = 0;
+    for (int i = 0; i < dims.gs; i++) {
+        XY pos;
+        if (isRow) {
+            pos.x = i;
+            pos.y = line;
+        } else {
+            pos.x = line;
+            pos.y = i;
+        }
+        uint8_t state = get_grid(guess, &pos);
+        if (state == SQ_EMPTY || state == SQ_MEMOA || state == SQ_MEMOB) {
+            addUndo(pos.x, pos.y, state, SQ_CROSS);
+            set_grid(guess, &pos, SQ_CROSS);
+            redrawGridSquare(guess, &pos);
+            changed++;
+        }
+    }
+    return changed;
+}
+
+// Auto-cross any complete lines, repeating to handle cascades caused by
+// crosses closing runs in other lines.
+bool autoCrossCompletedLines()
+{
+    bool anyChange = false;
+    bool changed = true;
+    while (changed) {
+        changed = false;
+        for (int y = 0; y < dims.gs; y++) {
+            if (isLineComplete(row_counts[y])) {
+                if (autoCrossLine(true, y) > 0) changed = true;
+            }
+        }
+        for (int x = 0; x < dims.gs; x++) {
+            if (isLineComplete(col_counts[x])) {
+                if (autoCrossLine(false, x) > 0) changed = true;
+            }
+        }
+        if (changed) {
+            anyChange = true;
+            refreshGreyed(guess, row_counts, col_counts);
+        }
+    }
+    if (anyChange) {
+        refreshCounts(grid, row_counts, col_counts);
+    }
+    return anyChange;
+}
+
 // Change a square
 void doMark(XY* pcursor, uint8_t type, bool noCursorChange)
 {
@@ -268,6 +324,7 @@ void doMark(XY* pcursor, uint8_t type, bool noCursorChange)
 
     if (type==SQ_FILL || type==SQ_CROSS) 
     {
+        autoCrossCompletedLines();
         if (checkWin())
         {
             // Call load dialog

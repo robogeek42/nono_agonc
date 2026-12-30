@@ -69,6 +69,8 @@
 #define SQ_MEMOA 3
 #define SQ_MEMOB 4
 
+#define GREY_BIT 0x80
+
 #define CHUNK_SIZE 1024
 
 #define NUMKEYSTATES 256
@@ -168,6 +170,7 @@ void refreshCounts(uint8_t* grid, uint8_t** row_counts, uint8_t** col_counts);
 void calcCounts(uint8_t* grid, uint8_t** row_counts, uint8_t** col_counts);
 void updateGreyed(XY* ploc, uint8_t* guess, uint8_t* grid, uint8_t** row_counts,uint8_t** col_counts);
 void refreshGreyed(uint8_t* guess, uint8_t** row_counts, uint8_t** col_counts);
+bool isLineComplete(uint8_t* counts);
 
 void msgBoxModal(int width_chars, int height_chars, int border_col, int text_col);
 
