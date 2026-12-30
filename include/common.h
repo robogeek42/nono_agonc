@@ -114,6 +114,7 @@ struct ULENTRY_T {
     uint8_t y;
     uint8_t old_state;
     uint8_t new_state;
+    uint16_t group;
     struct ULENTRY_T *next; 
     struct ULENTRY_T *prev; 
 };

@@ -36,6 +36,8 @@ int num_puzz=0;
 CONFIG config;
 DIMS dims;
 ULENTRY *ulist=NULL, *ulist_current=NULL;
+uint16_t nextUndoGroup = 1;
+uint16_t currentUndoGroup = 0;
 uint8_t* row_counts[MAX_GS];
 uint8_t* col_counts[MAX_GS];
 
@@ -58,8 +60,10 @@ bool checkWin();
 
 int autoCrossLine(bool isRow, int line);
 bool autoCrossCompletedLines();
+void autoCrossBlankLines();
 bool addUndo(uint8_t x, uint8_t y, uint8_t old_state, uint8_t new_state);
 bool deleteList(ULENTRY* ulfrom);
+void clearUndoList();
 bool undoAction(uint8_t *grid);
 bool replayUndoAction(uint8_t *grid);
 void printUndoList();
@@ -98,7 +102,7 @@ int main(int argc, char **argv) {
     int GS = 15;
     if (argc > 1) {
         int a = atoi(argv[1]);
-        if (a <=30 && a >=5 && (a % 5)==0) GS = a;
+        if (a <= MAX_GS && a >=5 && (a % 5)==0) GS = a;
     }
     init_dims(GS);
 
@@ -241,11 +245,7 @@ prog_exit:
     free(puzzinfo);
     free(grid);
     free(guess);
-    if (ulist)
-    {
-        deleteList(ulist);
-        free(ulist);
-    }
+    clearUndoList();
     deleteRowColCounts();
     vdp_cursor_enable(true);
     vdp_write_at_text_cursor();
@@ -253,6 +253,52 @@ prog_exit:
     vdp_set_text_colour(15);
     vdp_set_graphics_colour(0,15);
     return 0; 
+}
+
+// Fill in crosses for lines that have no clues at all.
+// These are trivially complete, so no undo entries are created.
+void autoCrossBlankLines()
+{
+    for (int y = 0; y < dims.gs; y++) {
+        bool blank = true;
+        for (int k = 0; k < dims.gs; k++) {
+            if ((row_counts[y][k] & 0x7F) != 0) {
+                blank = false;
+                break;
+            }
+        }
+        if (blank) {
+            for (int x = 0; x < dims.gs; x++) {
+                XY pos;
+                pos.x = x;
+                pos.y = y;
+                uint8_t state = get_grid(guess, &pos);
+                if (state == SQ_EMPTY || state == SQ_MEMOA || state == SQ_MEMOB) {
+                    set_grid(guess, &pos, SQ_CROSS);
+                }
+            }
+        }
+    }
+    for (int x = 0; x < dims.gs; x++) {
+        bool blank = true;
+        for (int k = 0; k < dims.gs; k++) {
+            if ((col_counts[x][k] & 0x7F) != 0) {
+                blank = false;
+                break;
+            }
+        }
+        if (blank) {
+            for (int y = 0; y < dims.gs; y++) {
+                XY pos;
+                pos.x = x;
+                pos.y = y;
+                uint8_t state = get_grid(guess, &pos);
+                if (state == SQ_EMPTY || state == SQ_MEMOA || state == SQ_MEMOB) {
+                    set_grid(guess, &pos, SQ_CROSS);
+                }
+            }
+        }
+    }
 }
 
 // Fill remaining empty or memo squares in a line with crosses.
@@ -312,6 +358,8 @@ bool autoCrossCompletedLines()
 // Change a square
 void doMark(XY* pcursor, uint8_t type, bool noCursorChange)
 {
+    currentUndoGroup = nextUndoGroup++;
+    if (nextUndoGroup == 0) nextUndoGroup = 1;
     if (!noCursorChange) cursorClear(pcursor);
     addUndo(pcursor->x, pcursor->y, get_grid(guess, pcursor), type);
     set_grid(guess, pcursor, type);
@@ -541,13 +589,8 @@ bool doActions(int vkey, XY* pcursor)
 
                 if (areYouSure("CLEAR: Are you sure?"))
                 {
-                    XY pos;
                     memset(guess, 0, dims.gs * dims.gs);
-                    if (ulist)
-                    {
-                        deleteList(ulist);
-                        ulist = NULL;
-                    }
+                    clearUndoList();
 
                     pcursor->x = 0;
                     pcursor->y = 0;
@@ -584,11 +627,7 @@ bool doActions(int vkey, XY* pcursor)
                     CLS;
                     drawScreen(true);
                 }
-                if (ulist)
-                {
-                    deleteList(ulist);
-                    ulist = NULL;
-                }
+                clearUndoList();
 
                 pcursor->x = 0;
                 pcursor->y = 0;
@@ -712,8 +751,9 @@ void drawScreen(bool recalcCounts)
     vdp_select_bitmap(1);
     vdp_draw_bitmap(0,8);
     draw_grid();
-    refreshBoard(guess);
     if (recalcCounts) calcCounts(grid, row_counts, col_counts);
+    autoCrossBlankLines();
+    refreshBoard(guess);
     refreshGreyed(guess, row_counts, col_counts);
     refreshCounts(grid, row_counts, col_counts);
     viewMini(guess);
@@ -1086,9 +1126,12 @@ int writeUserInfo(char *userinfo_fname)
 
 bool createGrids(int GS)
 { 
+    if (GS < 5 || GS > MAX_GS) return false;
+
     // Initialise a struct to hold dimensioning info
     init_dims(GS);
 
+    clearUndoList();
     free(grid);
     free(guess);
     deleteRowColCounts();
@@ -1123,7 +1166,9 @@ void deleteRowColCounts()
     for (int i=0; i<MAX_GS; i++)
     {
         free( row_counts[i] );
+        row_counts[i] = NULL;
         free( col_counts[i] );
+        col_counts[i] = NULL;
     }
 }
 
@@ -1169,6 +1214,11 @@ bool checkWin()
 bool addUndo(uint8_t x, uint8_t y, uint8_t old_state, uint8_t new_state)
 {
     //debugPrep(22,1,20,1,15);printf("save %d,%d %d %d\n", x, y, old_state, new_state);
+    // If everything was undone, start a fresh history
+    if (ulist && !ulist_current)
+    {
+        clearUndoList();
+    }
     // Type 1 : No list yet
     if (!ulist)
     {
@@ -1186,27 +1236,11 @@ bool addUndo(uint8_t x, uint8_t y, uint8_t old_state, uint8_t new_state)
         ulist->y = y;
         ulist->old_state = old_state;
         ulist->new_state = new_state;
+        ulist->group = currentUndoGroup;
 
         ulist_current = ulist;
         return true;
     } 
-
-    // Check ulist_current is set
-    if (!ulist_current) {
-        //vdp_gcol(0,15); vdp_set_text_colour(15);
-        //printf("error current-ptr is NULL!\n");
-        //delay(5000);
-        //clear_keys();
-        //wait_for_any_key();
-        ulist->next = NULL;  // indicates tail
-        ulist->prev = NULL;  // indicates head
-        ulist->x = x;
-        ulist->y = y;
-        ulist->old_state = old_state;
-        ulist->new_state = new_state;
-        ulist_current = ulist;
-        return true;
-    }
 
     // maybe bounce?
     if (ulist_current->x == x &&
@@ -1236,6 +1270,7 @@ bool addUndo(uint8_t x, uint8_t y, uint8_t old_state, uint8_t new_state)
         ul->y = y;
         ul->old_state = old_state;
         ul->new_state = new_state;
+        ul->group = currentUndoGroup;
         // Move current
         ulist_current->next = ul;
         ulist_current = ul;
@@ -1260,6 +1295,7 @@ bool addUndo(uint8_t x, uint8_t y, uint8_t old_state, uint8_t new_state)
         ul->y = y;
         ul->old_state = old_state;
         ul->new_state = new_state;
+        ul->group = currentUndoGroup;
 
         // Delete list forward of current
         deleteList(ulist_current->next);
@@ -1298,7 +1334,20 @@ bool deleteList(ULENTRY* ulfrom)
     return true;
 }
 
-// move back through undo list, undoing the actions
+// Delete the whole undo history and reset the current pointer
+void clearUndoList()
+{
+    if (ulist)
+    {
+        deleteList(ulist);
+        free(ulist);
+        ulist = NULL;
+        ulist_current = NULL;
+    }
+}
+
+// move back through undo list, undoing the actions.
+// Entries created by one user action (including auto-crosses) share a group.
 bool undoAction(uint8_t *g)
 {
     if (!ulist) {
@@ -1311,20 +1360,25 @@ bool undoAction(uint8_t *g)
         return false;
     }
 
-    //debugPrep(22,1,20,1,15); printf("undo %d,%d %d %d\n", ulist_current->x, ulist_current->y, ulist_current->old_state, ulist_current->new_state);
+    uint16_t group = ulist_current->group;
 
-    // redraw to the saved state
-    XY upos;
-    upos.x = ulist_current->x;
-    upos.y = ulist_current->y;
-    set_grid(g, &upos, ulist_current->old_state);
-    redrawGridSquare(g, &upos);
-    updateGreyed(&upos, g, grid, row_counts, col_counts);
-    show_row_run(grid, upos.y, row_counts);
-    show_column_run(grid, upos.x, col_counts);
+    while (ulist_current && ulist_current->group == group)
+    {
+        //debugPrep(22,1,20,1,15); printf("undo %d,%d %d %d\n", ulist_current->x, ulist_current->y, ulist_current->old_state, ulist_current->new_state);
 
-    // move the undo current pointer to the previous entry
-    ulist_current = ulist_current->prev;
+        // redraw to the saved state
+        XY upos;
+        upos.x = ulist_current->x;
+        upos.y = ulist_current->y;
+        set_grid(g, &upos, ulist_current->old_state);
+        redrawGridSquare(g, &upos);
+        updateGreyed(&upos, g, grid, row_counts, col_counts);
+        show_row_run(grid, upos.y, row_counts);
+        show_column_run(grid, upos.x, col_counts);
+
+        // move the undo current pointer to the previous entry
+        ulist_current = ulist_current->prev;
+    }
     return true;
 }
 
@@ -1347,19 +1401,25 @@ bool replayUndoAction(uint8_t *g)
         return true;
     }
 
-    //debugPrep(22,1,20,1,15); printf("redo %d,%d %d %d\n", ul->x, ul->y, ul->old_state, ul->new_state);
+    uint16_t group = ul->group;
 
-    // redraw the saved state
-    XY upos;
-    upos.x = ul->x;
-    upos.y = ul->y;
-    set_grid(g, &upos, ul->new_state);
-    redrawGridSquare(g, &upos);
-    updateGreyed(&upos, g, grid, row_counts, col_counts);
-    show_row_run(grid, upos.y, row_counts);
-    show_column_run(grid, upos.x, col_counts);
-    // move the current pointer
-    ulist_current = ul;
+    while (ul && ul->group == group)
+    {
+        //debugPrep(22,1,20,1,15); printf("redo %d,%d %d %d\n", ul->x, ul->y, ul->old_state, ul->new_state);
+
+        // redraw the saved state
+        XY upos;
+        upos.x = ul->x;
+        upos.y = ul->y;
+        set_grid(g, &upos, ul->new_state);
+        redrawGridSquare(g, &upos);
+        updateGreyed(&upos, g, grid, row_counts, col_counts);
+        show_row_run(grid, upos.y, row_counts);
+        show_column_run(grid, upos.x, col_counts);
+        // move the current pointer
+        ulist_current = ul;
+        ul = ul->next;
+    }
 
     return true;
 }
