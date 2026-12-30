@@ -27,6 +27,8 @@ install: $(BINARY)
 	@cp -rf data $(EMU_INSTALL_DIR)
 	@cp -rf user $(EMU_INSTALL_DIR)
 
-send: nono.bin
+send: bin/nono.bin
 	acmd cd /nono
+	@cp $(BINARY) nono.bin
 	asend nono.bin
+	@rm nono.bin

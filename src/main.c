@@ -8,6 +8,8 @@
 #include <stdlib.h>
 #include <agon/vdp.h>
 #include <agon/keyboard.h>
+#include <agon/joystick.h>
+#include <agon/gpio.h>
 #include "common.h"
 
 typedef struct {
@@ -71,11 +73,20 @@ void helpLine(int vline, char *keystr, char *descstr);
 void helpLine2(int vline, char *keystr, char *descstr, char*descstr2);
 void showHelp(bool bDrawScreen);
 void showOptions(bool bDrawScreen);
+void showJoystickTest();
+void showJoyStatus(int col, int row, const char *label, bool pressed);
+void clearTextBand(int row1, int row2);
 void drawOptionLine(int vline, int boxWidth, const char *label, const char *value, bool selected, int valueCol);
 void loadOptions(const char *fname);
 bool saveOptions(const char *fname);
 void applyKeyRepeatSetting();
 int stepCursorPos(int pos, int delta);
+bool doJoystickActions(XY* pcursor);
+uint8_t readJoystickInput();
+void resetGameJoystick();
+void resetMenuJoystick();
+uint8_t waitMenuInput();
+void waitForAnyInput();
 void debugPrep(int X, int Y, int W, int H, int COL);
 void clearMemoMarks();
 
@@ -83,11 +94,15 @@ const char spc30[32] = "                              ";
 char sbuff[80];
 
 int holdCount = 0;
+bool holdDisplayDirty = true;
+int shownHoldCount = -1;
 
 int current_puzzid = 0;
 
 int mark_state_old = 0;
 int mark_state_new = 0;
+bool joyMarkActive = false;
+uint8_t joyMarkButton = 0;
 
 #define NUM_KEY_REPEAT_PRESETS 4
 typedef struct {
@@ -115,6 +130,7 @@ int main(int argc, char **argv) {
     vdp_cursor_enable(false);
     //vdp_clear_screen();
     vdp_set_pixel_coordinates();
+    resetJoysticks();
     
     // Get the dimension from the command line for now
     int GS = 15;
@@ -171,7 +187,8 @@ int main(int argc, char **argv) {
                 centreText(sbuff, dims.scrHeightChars-8);
             }
 
-            vkey = wait_for_any_key_press();
+            resetMenuJoystick();
+            vkey = waitMenuInput();
             CLS;
             vdp_reset_viewports();
             vdp_set_text_viewport(0, dims.scrHeightChars, dims.scrWidthChars, 0);
@@ -202,7 +219,7 @@ int main(int argc, char **argv) {
                 {
                     setColours(BRIGHT_WHITE, BLACK);
                     printf("\nFailed to create grids\n");
-                    wait_for_any_key();
+                    waitForAnyInput();
                     return -1;
                 }
                 // load the puzzle
@@ -243,21 +260,33 @@ int main(int argc, char **argv) {
         cursorDraw(&cursor);
 
         applyKeyRepeatSetting();
+        resetJoysticks();
+        resetGameJoystick();
         bool exit = false;
 
         /* =========================================================
          * MAIN LOOP 
          */
         do {
-            vkey = wait_for_keypoll();
-            exit = doActions(vkey, &cursor);
+            vkey = doKeyPoll();
+            if (vkey != 0) {
+                exit = doActions(vkey, &cursor);
+            }
+            if (!exit) {
+                exit = doJoystickActions(&cursor);
+            }
 
             // Show Hold Count
             // Clear enough width for "Hold Count: 00" (plus 3-digit counts)
-            debugPrep(dims.scrWidthChars - 16, 1, 15, 1, BRIGHT_WHITE);
-            if (holdCount > 0) {
-                printf("Hold Count: %02d",holdCount);
+            if (holdDisplayDirty || holdCount != shownHoldCount) {
+                debugPrep(dims.scrWidthChars - 16, 1, 15, 1, BRIGHT_WHITE);
+                if (holdCount > 0) {
+                    printf("Hold Count: %02d",holdCount);
+                }
+                shownHoldCount = holdCount;
+                holdDisplayDirty = false;
             }
+            delay(10);
         } while (!exit);
 
     }
@@ -406,6 +435,7 @@ void doMark(XY* pcursor, uint8_t type, bool noCursorChange)
         {
             // Call load dialog
             int retcode = loadDialogGUI(current_puzzid);
+            resetGameJoystick();
             if (retcode < 0) {
                 printf("Error!\n\n");
                 return; // end
@@ -455,6 +485,12 @@ bool checkRepeatableActions(XY* pcursor)
     }
     if (getKeyState(KEY_2)==true) {
         doMark(pcursor, SQ_MEMOB, false); repeatable=true;
+    }
+    if (joyMarkActive) {
+        if (get_grid(guess, pcursor) == mark_state_old) {
+            doMark(pcursor, mark_state_new, false);
+        }
+        repeatable = true;
     }
     return repeatable;
 }
@@ -695,6 +731,7 @@ bool doActions(int vkey, XY* pcursor)
 
                 // Call load dialog
                 int retcode = loadDialogGUI(current_puzzid);
+                resetGameJoystick();
                 if (retcode < 0) {
                     printf("Error!\nGOODBYE!\n");
                     return true; // end
@@ -781,6 +818,7 @@ bool doActions(int vkey, XY* pcursor)
                 clearKeyBuffer(300);
 
                 showHelp(true);
+                resetGameJoystick();
                 cursorDraw(pcursor);
                 clearKeyBuffer(300);
             }
@@ -792,6 +830,7 @@ bool doActions(int vkey, XY* pcursor)
                 clearKeyBuffer(300);
 
                 showOptions(true);
+                resetGameJoystick();
                 cursorDraw(pcursor);
                 clearKeyBuffer(300);
             }
@@ -820,6 +859,281 @@ bool doActions(int vkey, XY* pcursor)
     return endprog;
 }
 
+#define JOY_UP    0x01
+#define JOY_DOWN  0x02
+#define JOY_LEFT  0x04
+#define JOY_RIGHT 0x08
+#define JOY_B1    0x10
+#define JOY_B2    0x20
+
+#define JOY_POLL_MS       10
+#define JOY_DEBOUNCE_TICKS 3
+
+#define MENU_KEY_JOY_B1 0xFD
+#define MENU_KEY_JOY_B2 0xFE
+
+typedef struct {
+    uint8_t raw;
+    uint8_t stable;
+    uint8_t ticks;
+    uint8_t dir;
+    int dirTimer;
+    bool dirRepeating;
+} JOYSTATE;
+
+static JOYSTATE gameJoy;
+static JOYSTATE menuJoy;
+
+uint8_t readJoystickInput()
+{
+    uint16_t buttons = getJoystickButtons();
+    uint8_t raw = 0;
+    if (joystick1_UP(buttons)) raw |= JOY_UP;
+    if (joystick1_DOWN(buttons)) raw |= JOY_DOWN;
+    if (joystick1_LEFT(buttons)) raw |= JOY_LEFT;
+    if (joystick1_RIGHT(buttons)) raw |= JOY_RIGHT;
+    if (joystick1_BUTTON1(buttons)) raw |= JOY_B1;
+    if (joystick1_BUTTON2(buttons)) raw |= JOY_B2;
+    return raw;
+}
+
+uint8_t joystickDirection(uint8_t raw)
+{
+    if (raw & JOY_UP) return JOY_UP;
+    if (raw & JOY_DOWN) return JOY_DOWN;
+    if (raw & JOY_LEFT) return JOY_LEFT;
+    if (raw & JOY_RIGHT) return JOY_RIGHT;
+    return 0;
+}
+
+uint8_t updateJoystickDebounce(JOYSTATE* js, uint8_t raw)
+{
+    if (raw == js->raw) {
+        if (js->ticks < JOY_DEBOUNCE_TICKS) {
+            js->ticks++;
+        }
+    } else {
+        js->raw = raw;
+        js->ticks = 1;
+    }
+    uint8_t previous = js->stable;
+    if (js->ticks >= JOY_DEBOUNCE_TICKS) {
+        js->stable = js->raw;
+    }
+    return previous;
+}
+
+void getRepeatTicks(int* delayTicks, int* rateTicks)
+{
+    if (config.opt_key_repeat < 0) config.opt_key_repeat = 0;
+    if (config.opt_key_repeat >= NUM_KEY_REPEAT_PRESETS) {
+        config.opt_key_repeat = NUM_KEY_REPEAT_PRESETS - 1;
+    }
+    const KEYREPEAT* preset = &keyRepeatPresets[config.opt_key_repeat];
+    *delayTicks = (preset->delay + JOY_POLL_MS - 1) / JOY_POLL_MS;
+    *rateTicks = (preset->rate + JOY_POLL_MS - 1) / JOY_POLL_MS;
+    if (*delayTicks < 1) *delayTicks = 1;
+    if (*rateTicks < 1) *rateTicks = 1;
+}
+
+void resetGameJoystick()
+{
+    gameJoy.raw = readJoystickInput();
+    gameJoy.stable = gameJoy.raw;
+    gameJoy.ticks = JOY_DEBOUNCE_TICKS;
+    gameJoy.dir = joystickDirection(gameJoy.stable);
+    gameJoy.dirTimer = 0;
+    gameJoy.dirRepeating = false;
+}
+
+void resetMenuJoystick()
+{
+    menuJoy.raw = readJoystickInput();
+    menuJoy.stable = menuJoy.raw;
+    menuJoy.ticks = JOY_DEBOUNCE_TICKS;
+    menuJoy.dir = joystickDirection(menuJoy.stable);
+    menuJoy.dirTimer = 0;
+    menuJoy.dirRepeating = false;
+}
+
+uint8_t joystickDirToKey(uint8_t dir)
+{
+    switch (dir) {
+        case JOY_UP: return KEY_UP;
+        case JOY_DOWN: return KEY_DOWN;
+        case JOY_LEFT: return KEY_LEFT;
+        case JOY_RIGHT: return KEY_RIGHT;
+    }
+    return 0;
+}
+
+uint8_t pollMenuJoystick()
+{
+    uint8_t raw = readJoystickInput();
+    uint8_t previous = updateJoystickDebounce(&menuJoy, raw);
+
+    if ((menuJoy.stable & JOY_B1) && !(previous & JOY_B1)) {
+        return MENU_KEY_JOY_B1;
+    }
+    if ((menuJoy.stable & JOY_B2) && !(previous & JOY_B2)) {
+        return MENU_KEY_JOY_B2;
+    }
+
+    uint8_t dir = joystickDirection(menuJoy.stable);
+    if (dir != menuJoy.dir) {
+        menuJoy.dir = dir;
+        menuJoy.dirTimer = 0;
+        menuJoy.dirRepeating = false;
+        if (dir != 0) return joystickDirToKey(dir);
+    } else if (dir != 0) {
+        int delayTicks, rateTicks;
+        getRepeatTicks(&delayTicks, &rateTicks);
+        menuJoy.dirTimer++;
+        int threshold = menuJoy.dirRepeating ? rateTicks : delayTicks;
+        if (menuJoy.dirTimer >= threshold) {
+            menuJoy.dirTimer = 0;
+            menuJoy.dirRepeating = true;
+            return joystickDirToKey(dir);
+        }
+    }
+    return 0;
+}
+
+uint8_t waitMenuInput()
+{
+    uint8_t vkey;
+    for (;;) {
+        while ((vkey = doKeyPoll()) != 0) {
+            if (getKeyState(vkey)) return vkey;
+        }
+        uint8_t joyKey = pollMenuJoystick();
+        if (joyKey != 0) return joyKey;
+        delay(10);
+    }
+}
+
+void waitForAnyInput()
+{
+    (void)waitMenuInput();
+    clearKeyBuffer(50);
+    int quiet = 0;
+    while (quiet < 3) {
+        if (readJoystickInput() == 0) {
+            quiet++;
+        } else {
+            quiet = 0;
+        }
+        delay(10);
+    }
+}
+
+void joystickPressButton(int button, XY* pcursor)
+{
+    uint8_t old = get_grid(guess, pcursor);
+    uint8_t next;
+
+    if (button == 1) {
+        if (config.opt_joystick_1button) {
+            if (old == SQ_FILL) {
+                next = SQ_CROSS;
+            } else if (old == SQ_CROSS) {
+                next = SQ_EMPTY;
+            } else {
+                next = SQ_FILL;
+            }
+        } else {
+            next = (old == SQ_FILL) ? SQ_EMPTY : SQ_FILL;
+        }
+    } else {
+        next = (old == SQ_CROSS) ? SQ_EMPTY : SQ_CROSS;
+    }
+
+    mark_state_old = old;
+    mark_state_new = next;
+    joyMarkActive = true;
+    joyMarkButton = button;
+    doMark(pcursor, next, false);
+    holdCount = 1;
+}
+
+void joystickReleaseButton(int button)
+{
+    if (joyMarkButton == button) {
+        joyMarkActive = false;
+        joyMarkButton = 0;
+    }
+    holdCount = 0;
+}
+
+bool joystickMoveCursor(uint8_t dir, XY* pcursor)
+{
+    int nx = pcursor->x;
+    int ny = pcursor->y;
+
+    switch (dir) {
+        case JOY_UP:    ny = stepCursorPos(ny, -1); break;
+        case JOY_DOWN:  ny = stepCursorPos(ny, 1);  break;
+        case JOY_LEFT:  nx = stepCursorPos(nx, -1); break;
+        case JOY_RIGHT: nx = stepCursorPos(nx, 1);  break;
+        default: return false;
+    }
+    if (nx == pcursor->x && ny == pcursor->y) {
+        return false;
+    }
+
+    cursorClear(pcursor);
+    pcursor->x = nx;
+    pcursor->y = ny;
+    cursorDraw(pcursor);
+
+    if (checkRepeatableActions(pcursor)) {
+        holdCount++;
+    } else {
+        holdCount = 0;
+    }
+    return true;
+}
+
+bool doJoystickActions(XY* pcursor)
+{
+    uint8_t raw = readJoystickInput();
+    uint8_t previous = updateJoystickDebounce(&gameJoy, raw);
+
+    if ((gameJoy.stable & JOY_B1) && !(previous & JOY_B1)) {
+        joystickPressButton(1, pcursor);
+    } else if ((gameJoy.stable & JOY_B2) && !(previous & JOY_B2)) {
+        joystickPressButton(2, pcursor);
+    }
+    if (!(gameJoy.stable & JOY_B1) && (previous & JOY_B1)) {
+        joystickReleaseButton(1);
+    }
+    if (!(gameJoy.stable & JOY_B2) && (previous & JOY_B2)) {
+        joystickReleaseButton(2);
+    }
+
+    uint8_t dir = joystickDirection(gameJoy.stable);
+    if (dir != gameJoy.dir) {
+        gameJoy.dir = dir;
+        gameJoy.dirTimer = 0;
+        gameJoy.dirRepeating = false;
+        if (dir != 0) {
+            joystickMoveCursor(dir, pcursor);
+        }
+    } else if (dir != 0) {
+        int delayTicks, rateTicks;
+        getRepeatTicks(&delayTicks, &rateTicks);
+        gameJoy.dirTimer++;
+        int threshold = gameJoy.dirRepeating ? rateTicks : delayTicks;
+        if (gameJoy.dirTimer >= threshold) {
+            gameJoy.dirTimer = 0;
+            gameJoy.dirRepeating = true;
+            joystickMoveCursor(dir, pcursor);
+        }
+    }
+
+    return false;
+}
+
 void sayGoodbye()
 {
     CLS;
@@ -832,6 +1146,7 @@ void sayGoodbye()
 
 void drawScreen(bool recalcCounts) 
 {
+    holdDisplayDirty = true;
     CLS;
     title("Nonograms by Robogeek", 14, 11);
     vdp_select_bitmap(1);
@@ -981,6 +1296,7 @@ int loadDialogGUI(int cid)
         bool selected = false;
         int vkey;
         clearKeyBuffer(300);
+        resetMenuJoystick();
         bool bClearPuzzleOnLoad = false;
         while (!selected)
         {
@@ -990,7 +1306,7 @@ int loadDialogGUI(int cid)
             vdp_rectangle(offx,offy,offx+picgrid_size-1,offy+picgrid_size-1);
             vdp_rectangle(offx+1,offy+1,offx+picgrid_size-2,offy+picgrid_size-2);
 
-            vkey = wait_for_keypoll();
+            vkey = waitMenuInput();
 
             setColours(BLACK,BLACK);
             vdp_rectangle(offx,offy,offx+picgrid_size-1,offy+picgrid_size-1);
@@ -1035,9 +1351,11 @@ int loadDialogGUI(int cid)
                         }
                     }
                     break;
+                case MENU_KEY_JOY_B1:
                 case KEY_enter:
                     selected=true;
                     break;
+                case MENU_KEY_JOY_B2:
                 case KEY_Q:
                 case KEY_q:
                     selected=true;
@@ -1050,12 +1368,13 @@ int loadDialogGUI(int cid)
                     TAB(1,6);printf("SIZE: %dx%d",puzzinfo[selid].gs, puzzinfo[selid].gs);
                     TAB(1,8);printf("CLUE: %s",puzzinfo[selid].clue);
                     clearKeyBuffer(300);
-                    wait_for_any_key();
+                    waitForAnyInput();
                     vdp_reset_viewports();
                     vdp_set_text_viewport(0, dims.scrHeightChars, dims.scrWidthChars, 0);
                     clearKeyStates();
                     CLS;
                     displayPuzzleGrid(0, picgrid_size, picgrid_w, picgrid_h);
+                    resetMenuJoystick();
                     break;
                 case KEY_O:
                 case KEY_o:
@@ -1064,6 +1383,7 @@ int loadDialogGUI(int cid)
                     clearKeyStates();
                     CLS;
                     displayPuzzleGrid(0, picgrid_size, picgrid_w, picgrid_h);
+                    resetMenuJoystick();
                     break;
                 case KEY_R:
                 case KEY_r:
@@ -1077,10 +1397,10 @@ int loadDialogGUI(int cid)
                         clearKeyStates();
                         CLS;
                         displayPuzzleGrid(0, picgrid_size, picgrid_w, picgrid_h);
+                        resetMenuJoystick();
                     }
                     break;
             }
-            clearKeyBuffer(300);
         }
         if (selid < 0)
         {
@@ -1104,7 +1424,7 @@ int loadDialogGUI(int cid)
             if (!createGrids(GS))
             {
                 printf("\nFailed to create grids\n");
-                wait_for_any_key();
+                waitForAnyInput();
                 return -1; // Error
             }
 
@@ -1112,7 +1432,7 @@ int loadDialogGUI(int cid)
             if (!loadBoard(grid, filename))
             {
                 printf("\nFailed to load board\n");
-                wait_for_any_key();
+                waitForAnyInput();
                 return -1; // Error
             }
             // and user saved state
@@ -1125,7 +1445,7 @@ int loadDialogGUI(int cid)
 
         } else {
             TAB(1,3);printf("Failed to load\n");
-            wait_for_any_key();
+            waitForAnyInput();
             return -1; // Error
         }
 
@@ -1244,6 +1564,8 @@ void loadOptions(const char *fname)
             if (lvl < 0) lvl = 0;
             if (lvl >= NUM_KEY_REPEAT_PRESETS) lvl = NUM_KEY_REPEAT_PRESETS - 1;
             config.opt_key_repeat = lvl;
+        } else if (strncmp(buff, "one_button=", 11) == 0) {
+            config.opt_joystick_1button = atoi(buff + 11) != 0;
         }
     }
     fclose(fptr);
@@ -1260,6 +1582,7 @@ bool saveOptions(const char *fname)
     fprintf(fptr, "show_clue=%d\n", config.opt_show_clue ? 1 : 0);
     fprintf(fptr, "cursor_wrap=%d\n", config.opt_cursor_wrap ? 1 : 0);
     fprintf(fptr, "key_repeat=%d\n", config.opt_key_repeat);
+    fprintf(fptr, "one_button=%d\n", config.opt_joystick_1button ? 1 : 0);
     fclose(fptr);
     return true;
 }
@@ -1342,7 +1665,8 @@ bool checkWin()
 
             int txtlen= strlen(puzzinfo[current_puzzid-1].title);
             TAB((boxSizeChr.x-txtlen)/2,14);printf("%s",puzzinfo[current_puzzid-1].title);
-            wait_for_any_key();
+            waitForAnyInput();
+            resetGameJoystick();
             vdp_reset_viewports();
             vdp_set_text_viewport(0, dims.scrHeightChars, dims.scrWidthChars, 0);
             clearKeyStates();
@@ -1375,7 +1699,7 @@ bool addUndo(uint8_t x, uint8_t y, uint8_t old_state, uint8_t new_state)
         {
             vdp_gcol(0,15); vdp_set_text_colour(15);
             printf("malloc error\n");
-            wait_for_any_key();
+            waitForAnyInput();
             return false;
         }
         ulist->next = NULL;  // indicates tail
@@ -1409,7 +1733,7 @@ bool addUndo(uint8_t x, uint8_t y, uint8_t old_state, uint8_t new_state)
             printf("malloc error\n");
             delay(5000);
             clear_keys();
-            wait_for_any_key();
+            waitForAnyInput();
             return false;
         }
         ul->prev = ulist_current;
@@ -1434,7 +1758,7 @@ bool addUndo(uint8_t x, uint8_t y, uint8_t old_state, uint8_t new_state)
         if (!ul) {
             vdp_gcol(0,15); vdp_set_text_colour(15);
             printf("malloc error\n");
-            wait_for_any_key();
+            waitForAnyInput();
             return false;
         }
         ul->prev = ulist_current;
@@ -1635,6 +1959,7 @@ void showHelp(bool bDrawScreen)
     vline+=2;
 
     helpLine(vline, "Arrow keys, Joystick", "Move cursor"); vline+=2;
+    helpLine(vline, "Joy B1 / B2", "Fill / cross (toggles)"); vline+=2;
     helpLine2(vline, "<SPACE>, M",  "Fill a square", "Hold+Move to repeat"); vline+=2;
     helpLine2(vline, "<DEL>, D, X", "Clear a square", "Hold+Move to repeat"); vline+=2;
     helpLine2(vline, "1 / 2",       "Place memo mark", "Hold+move to repeat"); vline+=2;
@@ -1653,7 +1978,8 @@ void showHelp(bool bDrawScreen)
     
     setColours(BRIGHT_YELLOW, BLACK);
     centreTextInWidth("Press any key",boxHeight - 4, boxWidth);
-    wait_for_any_key();
+    resetMenuJoystick();
+    waitForAnyInput();
     vdp_reset_viewports();
     vdp_set_text_viewport(0, dims.scrHeightChars, dims.scrWidthChars, 0);
     CLS;
@@ -1677,17 +2003,141 @@ void drawOptionLine(int vline, int boxWidth, const char *label, const char *valu
     printf("[ %s ]", value);
 }
 
+void showJoyStatus(int col, int row, const char *label, bool pressed)
+{
+    TAB(col, row);
+    setColours(WHITE, BLACK);
+    printf("%s", label);
+    int len = strlen(label);
+    while (len < 18) {
+        printf(" ");
+        len++;
+    }
+    setColours(pressed ? BRIGHT_GREEN : WHITE, BLACK);
+    printf("%s", pressed ? "PRESSED " : "released");
+}
+
+void clearTextBand(int row1, int row2)
+{
+    vdp_gcol(0, BLACK);
+    vdp_filled_rectangle(0, row1 * 8, dims.scrWidthPix - 1, (row2 + 1) * 8 - 1);
+}
+
+void showJoystickTest()
+{
+    vdp_reset_viewports();
+    vdp_set_text_viewport(0, dims.scrHeightChars, dims.scrWidthChars, 0);
+    CLS;
+    clearKeyBuffer(200);
+
+    title("Joystick Test", 14, 11);
+
+    setColours(WHITE, BLACK);
+    TAB(2, 2);
+    printf("Press directions and buttons; 0 bit = pressed (active low).");
+    TAB(2, 3);
+    setColours(BRIGHT_YELLOW, BLACK);
+    printf("Q or ESC: return to options");
+
+    TAB(2, 10);
+    setColours(BRIGHT_CYAN, BLACK);
+    printf("Joystick 1");
+    TAB(2, 18);
+    setColours(BRIGHT_CYAN, BLACK);
+    printf("Joystick 2");
+
+    if (config.opt_joystick_1button) {
+        TAB(2, 25);
+        setColours(BRIGHT_YELLOW, BLACK);
+        printf("1-button mode: Button 1 cycles empty -> fill -> cross -> empty.");
+    }
+
+    bool done = false;
+    int lastButtons = -1;
+    int lastPortC = -1;
+    int lastPortD = -1;
+    while (!done) {
+        uint8_t vkey;
+        while ((vkey = doKeyPoll()) != 0) {
+            if (getKeyState(vkey) &&
+                    (vkey == KEY_q || vkey == KEY_Q || vkey == KEY_escape)) {
+                done = true;
+            }
+        }
+        if (done) break;
+
+        uint16_t buttons = getJoystickButtons();
+        uint8_t portc = io_in(0x9E);
+        uint8_t portd = io_in(0xA2);
+
+        if ((int)buttons != lastButtons ||
+                (int)portc != lastPortC ||
+                (int)portd != lastPortD) {
+            clearTextBand(5, 7);
+            clearTextBand(12, 15);
+            clearTextBand(20, 23);
+
+            TAB(2, 5);
+            setColours(BRIGHT_YELLOW, BLACK);
+            printf("getJoystickButtons(): %5d  bits 15..0: ", (int)buttons);
+            for (int i = 15; i >= 0; i--) {
+                printf("%u", (buttons >> i) & 1);
+            }
+
+            TAB(2, 6);
+            setColours(WHITE, BLACK);
+            printf("Port C (158): %3d  bits 7..0: ", (int)portc);
+            for (int i = 7; i >= 0; i--) {
+                printf("%u", (portc >> i) & 1);
+            }
+
+            TAB(2, 7);
+            setColours(WHITE, BLACK);
+            printf("Port D (162): %3d  bits 7..0: ", (int)portd);
+            for (int i = 7; i >= 0; i--) {
+                printf("%u", (portd >> i) & 1);
+            }
+
+            showJoyStatus(4, 12, "Up", joystick1_UP(buttons));
+            showJoyStatus(42, 12, "Button 1 (b13/D5)", joystick1_BUTTON1(buttons));
+            showJoyStatus(4, 13, "Down", joystick1_DOWN(buttons));
+            showJoyStatus(42, 13, "Button 2 (b15/D7)", joystick1_BUTTON2(buttons));
+            showJoyStatus(4, 14, "Left", joystick1_LEFT(buttons));
+            showJoyStatus(4, 15, "Right", joystick1_RIGHT(buttons));
+
+            showJoyStatus(4, 20, "Up", joystick2_UP(buttons));
+            showJoyStatus(42, 20, "Button 1 (b12/D4)", joystick2_BUTTON1(buttons));
+            showJoyStatus(4, 21, "Down", joystick2_DOWN(buttons));
+            showJoyStatus(42, 21, "Button 2 (b14/D6)", joystick2_BUTTON2(buttons));
+            showJoyStatus(4, 22, "Left", joystick2_LEFT(buttons));
+            showJoyStatus(4, 23, "Right", joystick2_RIGHT(buttons));
+
+            lastButtons = buttons;
+            lastPortC = portc;
+            lastPortD = portd;
+        }
+
+        delay(50);
+    }
+
+    vdp_reset_viewports();
+    vdp_set_text_viewport(0, dims.scrHeightChars, dims.scrWidthChars, 0);
+    CLS;
+    clearKeyBuffer(150);
+}
+
 void showOptions(bool bDrawScreen)
 {
     CLS;
     int boxWidth = 60;
-    int boxHeight = 34;
+    int boxHeight = 40;
     if (boxWidth > dims.scrWidthChars - 2) boxWidth = dims.scrWidthChars - 2;
     if (boxHeight > dims.scrHeightChars - 2) boxHeight = dims.scrHeightChars - 2;
 
     int sel = 0;
     bool done = false;
     clearKeyBuffer(200);
+    resetMenuJoystick();
     while (!done) {
         msgBoxModal(boxWidth, boxHeight, BRIGHT_CYAN, BRIGHT_YELLOW);
         setColours(BRIGHT_CYAN, BLACK);
@@ -1719,6 +2169,13 @@ void showOptions(bool bDrawScreen)
         drawOptionLine(21, boxWidth, "Key-repeat speed",
                 keyRepeatPresets[config.opt_key_repeat].name, sel == 6,
                 BRIGHT_YELLOW);
+        drawOptionLine(23, boxWidth, "1-button joystick",
+                config.opt_joystick_1button ? "ON" : "OFF", sel == 7,
+                config.opt_joystick_1button ? BRIGHT_GREEN : BRIGHT_RED);
+        drawOptionLine(25, boxWidth, "Joystick test", "Run", sel == 8,
+                BRIGHT_YELLOW);
+        drawOptionLine(27, boxWidth, "Close options", "Run", sel == 9,
+                BRIGHT_YELLOW);
 
         const char *desc;
         switch (sel) {
@@ -1728,23 +2185,26 @@ void showOptions(bool bDrawScreen)
             case 3: desc = "Shows a small preview of the board."; break;
             case 4: desc = "Shows the puzzle clue under the logo."; break;
             case 5: desc = config.opt_cursor_wrap ? "Moving past an edge wraps around." : "Cursor stops at the grid edges."; break;
-            default: desc = "How fast a held key repeats."; break;
+            case 6: desc = "How fast a held key repeats."; break;
+            case 7: desc = config.opt_joystick_1button ? "Button 1 cycles fill, cross, clear." : "Button 1 fills; Button 2 crosses."; break;
+            case 8: desc = "Check joystick directions and button bits."; break;
+            default: desc = "Close the options screen."; break;
         }
         setColours(WHITE, BLACK);
-        centreTextInWidth((char*)desc, 24, boxWidth);
+        centreTextInWidth((char*)desc, 29, boxWidth);
 
         setColours(BRIGHT_YELLOW, BLACK);
-        centreTextInWidth("Up/Down: select  Space/Enter: change", 27, boxWidth);
-        centreTextInWidth("Left/Right: adjust  Q or ESC: close", 29, boxWidth);
+        centreTextInWidth("Up/Down: select  Space/Enter: change", 32, boxWidth);
+        centreTextInWidth("Left/Right: adjust  Q or ESC: close", 34, boxWidth);
 
-        uint8_t vkey = wait_for_any_key_press();
+        uint8_t vkey = waitMenuInput();
         int dir = 0;
         switch (vkey) {
             case KEY_UP:
-                sel = (sel + 6) % 7;
+                sel = (sel + 9) % 10;
                 break;
             case KEY_DOWN:
-                sel = (sel + 1) % 7;
+                sel = (sel + 1) % 10;
                 break;
             case KEY_LEFT:
                 dir = -1;
@@ -1752,10 +2212,12 @@ void showOptions(bool bDrawScreen)
             case KEY_RIGHT:
                 dir = 1;
                 break;
+            case MENU_KEY_JOY_B1:
             case KEY_space:
             case KEY_enter:
                 dir = 1;
                 break;
+            case MENU_KEY_JOY_B2:
             case KEY_Q:
             case KEY_q:
             case KEY_escape:
@@ -1765,6 +2227,15 @@ void showOptions(bool bDrawScreen)
                 break;
         }
         if (dir != 0) {
+            if (sel == 8) {
+                showJoystickTest();
+                resetMenuJoystick();
+                continue;
+            }
+            if (sel == 9) {
+                done = true;
+                continue;
+            }
             switch (sel) {
                 case 0: config.opt_auto_grey = !config.opt_auto_grey; break;
                 case 1: config.opt_auto_complete = !config.opt_auto_complete; break;
@@ -1776,10 +2247,10 @@ void showOptions(bool bDrawScreen)
                     config.opt_key_repeat = (config.opt_key_repeat + dir + NUM_KEY_REPEAT_PRESETS) % NUM_KEY_REPEAT_PRESETS;
                     applyKeyRepeatSetting();
                     break;
+                case 7: config.opt_joystick_1button = !config.opt_joystick_1button; break;
             }
             saveOptions("user/options.cfg");
         }
-        if (!done) clearKeyBuffer(120);
     }
     vdp_reset_viewports();
     vdp_set_text_viewport(0, dims.scrHeightChars, dims.scrWidthChars, 0);

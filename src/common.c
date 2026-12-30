@@ -162,6 +162,7 @@ void init_config()
     config.opt_show_clue = true;
     config.opt_cursor_wrap = true;
     config.opt_key_repeat = 1; // normal
+    config.opt_joystick_1button = false;
 }
 
 void draw_grid() 

@@ -109,6 +109,7 @@ typedef struct {
     bool opt_show_clue;      // show the puzzle clue under the logo
     bool opt_cursor_wrap;    // wrap cursor at grid edges
     int opt_key_repeat;      // key repeat speed preset
+    bool opt_joystick_1button; // one-button joystick cycles mark types
 } CONFIG;
 
 typedef struct {
