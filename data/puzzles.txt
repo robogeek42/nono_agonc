@@ -1,4 +1,4 @@
-22
+24
 1,10,100001.dat,Black Cat,A witch's friend
 2,10,100002.dat,Cherries,To top your cupcake
 3,10,100003.dat,Helicopter,VTOL craft
@@ -21,3 +21,5 @@
 20,25,250020.dat,Cat closeup,say meow
 21,15,150021.dat,My apple,yum
 22,20,200022.dat,Bomb,Boom boom shake the room
+23,20,200023.dat,Pirate Galley,on the high seas
+24,25,250024.dat,Proposal,a ring
