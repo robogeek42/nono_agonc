@@ -1,0 +1,7 @@
+Try MkDir /nono
+Try MkDir /nono/data
+Try MkDir /nono/user
+
+Copy /nono_tmp/nono.bin /nono/nono.bin
+Copy /nono_tmp/data/* /nono/data/
+SetEval NONO_INSTALLED 1

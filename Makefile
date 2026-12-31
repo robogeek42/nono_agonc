@@ -11,7 +11,10 @@ EMU_INSTALL_DIR=$(FAE_HOME)/sdcard/nono
 # ----------------------------
 include $(shell agondev-config --makefile)
 
-.PHONY: emu
+.PHONY: emu package
+
+package: $(BINARY)
+	@python3 tools/make_package.py
 
 install: $(BINARY)
 	@echo Install to $(SD_INSTALL_DIR)
