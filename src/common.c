@@ -7,6 +7,10 @@
 extern CONFIG config;
 extern DIMS dims;
 
+// Row/column whose clue areas are currently filled blue for the cursor.
+static int selected_clue_row = -1;
+static int selected_clue_col = -1;
+
 
 void wait_clock( clock_t ticks )
 {
@@ -207,7 +211,7 @@ void title(const char *msg, int bar_col, int title_col)
     vdp_set_graphics_colour(0, BRIGHT_WHITE);
 }
 
-void cursorClear(XY* cursor)
+void cursorClear(XY* cursor, uint8_t* grid, uint8_t** row_counts, uint8_t** col_counts)
 {
     vdp_move_to(
             dims.offx + (cursor->x * dims.sclx),
@@ -221,20 +225,14 @@ void cursorClear(XY* cursor)
     if (cursor->x % 5 == 0) vdp_gcol(0, config.col_gridmaj); else vdp_gcol(0, config.col_gridmin);
     vdp_plot(PLOT_TYPE_SOLID_ALL|PLOT_MODE_FG_REL, 0, -dims.scly);
 
-    vdp_move_to(dims.offx + cursor->x * dims.sclx, dims.offy - 8*dims.max_nums);
-    vdp_plot(PLOT_TYPE_SOLID_ALL|PLOT_MODE_BG_REL, dims.sclx, 0);
-    vdp_plot(PLOT_TYPE_SOLID_ALL|PLOT_MODE_BG_REL, 0, 8*dims.max_nums);
-    vdp_plot(PLOT_TYPE_SOLID_ALL|PLOT_MODE_BG_REL, -dims.sclx, 0);
-    vdp_plot(PLOT_TYPE_SOLID_ALL|PLOT_MODE_BG_REL, 0, -8*dims.max_nums);
-
-    vdp_move_to((dims.offx - 8*dims.max_nums), dims.offy + cursor->y * dims.scly);
-    vdp_plot(PLOT_TYPE_SOLID_ALL|PLOT_MODE_BG_REL, 8*dims.max_nums, 0);
-    vdp_plot(PLOT_TYPE_SOLID_ALL|PLOT_MODE_BG_REL, 0, dims.scly);
-    vdp_plot(PLOT_TYPE_SOLID_ALL|PLOT_MODE_BG_REL, -8*dims.max_nums, 0);
-    vdp_plot(PLOT_TYPE_SOLID_ALL|PLOT_MODE_BG_REL, 0, -dims.scly);
+    // Restore the previous cursor's row and column clue backgrounds.
+    selected_clue_row = -1;
+    selected_clue_col = -1;
+    show_row_run(grid, cursor->y, row_counts);
+    show_column_run(grid, cursor->x, col_counts);
 }
 
-void cursorDraw(XY* cursor)
+void cursorDraw(XY* cursor, uint8_t* grid, uint8_t** row_counts, uint8_t** col_counts)
 {
     vdp_gcol(0, config.col_cursor);
     vdp_move_to(dims.offx + cursor->x * dims.sclx, dims.offy + cursor->y * dims.scly);
@@ -243,18 +241,11 @@ void cursorDraw(XY* cursor)
     vdp_plot(PLOT_TYPE_SOLID_ALL|PLOT_MODE_FG_REL, -dims.sclx, 0);
     vdp_plot(PLOT_TYPE_SOLID_ALL|PLOT_MODE_FG_REL, 0, -dims.scly);
 
-    vdp_gcol(0, config.col_gridmaj);
-    vdp_move_to(dims.offx + cursor->x * dims.sclx, dims.offy - 8*dims.max_nums);
-    vdp_plot(PLOT_TYPE_SOLID_ALL|PLOT_MODE_FG_REL, dims.sclx, 0);
-    vdp_plot(PLOT_TYPE_SOLID_ALL|PLOT_MODE_FG_REL, 0, 8*dims.max_nums);
-    vdp_plot(PLOT_TYPE_SOLID_ALL|PLOT_MODE_FG_REL, -dims.sclx, 0);
-    vdp_plot(PLOT_TYPE_SOLID_ALL|PLOT_MODE_FG_REL, 0, -8*dims.max_nums);
-
-    vdp_move_to((dims.offx - 8*dims.max_nums), dims.offy + cursor->y * dims.scly);
-    vdp_plot(PLOT_TYPE_SOLID_ALL|PLOT_MODE_FG_REL, 8*dims.max_nums, 0);
-    vdp_plot(PLOT_TYPE_SOLID_ALL|PLOT_MODE_FG_REL, 0, dims.scly);
-    vdp_plot(PLOT_TYPE_SOLID_ALL|PLOT_MODE_FG_REL, -8*dims.max_nums, 0);
-    vdp_plot(PLOT_TYPE_SOLID_ALL|PLOT_MODE_FG_REL, 0, -dims.scly);
+    // Fill the current row and column clue areas blue and redraw their clues.
+    selected_clue_row = cursor->y;
+    selected_clue_col = cursor->x;
+    show_row_run(grid, cursor->y, row_counts);
+    show_column_run(grid, cursor->x, col_counts);
 }
 
 void redrawGridSquare(uint8_t* grid, XY* pos)
@@ -391,21 +382,32 @@ void show_column_run(uint8_t* grid, int col, uint8_t** col_counts)
             8,
             dims.offx + (col * dims.sclx) + dims.sclx,
             dims.offy - 2);
+
+    // solid blue highlight for the column selected by the cursor
+    if (col == selected_clue_col) {
+        vdp_set_graphics_colour(0, config.col_gridmaj);
+        vdp_filled_rectangle(
+                dims.offx + (col * dims.sclx),
+                dims.offy - 8 * dims.max_nums,
+                dims.offx + (col * dims.sclx) + dims.sclx - 1,
+                dims.offy - 2);
+    }
     vdp_set_graphics_colour(0, BRIGHT_WHITE);
 
+    bool selected = (col == selected_clue_col);
     int num_runs = 0;
     for (int n = 0; n < dims.gs; n++) {
         uint8_t count = counts[n] & 0x7F; // bit 8 is if it is greyed out
         uint8_t greyed = config.opt_auto_grey ? (counts[n] & 0x80) : 0;
         if (count > 0) {
             if (count > 9) {
-                vdp_set_graphics_colour(0, greyed!=0?YELLOW:BRIGHT_YELLOW);
+                vdp_set_graphics_colour(0, greyed!=0?(selected?YELLOW:YELLOW):BRIGHT_YELLOW);
                 vdp_move_to(x-2, y);
                 printf("1");
                 vdp_move_to(x+3, y);
                 printf("%d", count % 10);
             } else {
-                vdp_set_graphics_colour(0, greyed!=0?BRIGHT_BLACK:BRIGHT_WHITE);
+                vdp_set_graphics_colour(0, greyed!=0?(selected?WHITE:BRIGHT_BLACK):BRIGHT_WHITE);
                 vdp_move_to(x, y);
                 printf("%d", count);
             }
@@ -477,6 +479,17 @@ void show_row_run(uint8_t* grid, int row, uint8_t** row_counts)
             dims.offx - 2,
             dims.offy + (row * dims.scly) + dims.scly);
 
+    // solid blue highlight for the row selected by the cursor
+    if (row == selected_clue_row) {
+        vdp_set_graphics_colour(0, config.col_gridmaj);
+        vdp_filled_rectangle(
+                dims.offx - 8 * dims.max_nums,
+                dims.offy + (row * dims.scly),
+                dims.offx - 2,
+                dims.offy + (row * dims.scly) + dims.scly - 1);
+    }
+
+    bool selected = (row == selected_clue_row);
     bool first = true; // to track no leading comma
     for (int n = 0; n < dims.gs; n++) {
         // bit 8 is set if it is greyed out
@@ -484,10 +497,10 @@ void show_row_run(uint8_t* grid, int row, uint8_t** row_counts)
         uint8_t greyed = config.opt_auto_grey ? (counts[n] & 0x80) : 0;
         if (count > 0) {
             if (count>9) {
-                vdp_set_graphics_colour(0, greyed!=0?YELLOW:BRIGHT_YELLOW);
+                vdp_set_graphics_colour(0, greyed!=0?(selected?YELLOW:YELLOW):BRIGHT_YELLOW);
                 vdp_move_to(x-8, y);
             } else {
-                vdp_set_graphics_colour(0, greyed!=0?BRIGHT_BLACK:BRIGHT_WHITE);
+                vdp_set_graphics_colour(0, greyed!=0?(selected?WHITE:BRIGHT_BLACK):BRIGHT_WHITE);
                 vdp_move_to(x, y);
             }
             if (first) {

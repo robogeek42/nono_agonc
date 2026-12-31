@@ -132,8 +132,8 @@ typedef struct ULENTRY_T ULENTRY;
 void init_dims(int gs);
 void init_config();
 void draw_grid();
-void cursorClear(XY* pos);
-void cursorDraw(XY* pos);
+void cursorClear(XY* pos, uint8_t* grid, uint8_t** row_counts, uint8_t** col_counts);
+void cursorDraw(XY* pos, uint8_t* grid, uint8_t** row_counts, uint8_t** col_counts);
 
 uint8_t get_grid(uint8_t* grid, XY* pos);
 void set_grid(uint8_t* grid, XY* pos, uint8_t val);

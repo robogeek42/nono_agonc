@@ -280,7 +280,7 @@ int main(int argc, char **argv) {
 
         cursor.x = 0;
         cursor.y = 0;
-        cursorDraw(&cursor);
+        cursorDraw(&cursor, grid, row_counts, col_counts);
 
         applyKeyRepeatSetting();
         resetJoysticks();
@@ -448,7 +448,7 @@ void doMark(XY* pcursor, uint8_t type, bool noCursorChange)
 
     currentUndoGroup = nextUndoGroup++;
     if (nextUndoGroup == 0) nextUndoGroup = 1;
-    if (!noCursorChange) cursorClear(pcursor);
+    if (!noCursorChange) cursorClear(pcursor, grid, row_counts, col_counts);
     addUndo(pcursor->x, pcursor->y, old_state, type);
     set_grid(guess, pcursor, type);
     redrawGridSquare(guess, pcursor);
@@ -475,7 +475,7 @@ void doMark(XY* pcursor, uint8_t type, bool noCursorChange)
             }
         }
     }
-    if (!noCursorChange) cursorDraw(pcursor);
+    if (!noCursorChange) cursorDraw(pcursor, grid, row_counts, col_counts);
 }
 
 // check if any of the repeatable action keys are still pressed
@@ -545,9 +545,9 @@ bool doActions(int vkey, XY* pcursor)
             {
                 int next = stepCursorPos(pcursor->y, 1);
                 if (next != pcursor->y) {
-                    cursorClear(pcursor);
+                    cursorClear(pcursor, grid, row_counts, col_counts);
                     pcursor->y = next;
-                    cursorDraw(pcursor);
+                    cursorDraw(pcursor, grid, row_counts, col_counts);
                     if (checkRepeatableActions(pcursor)) {
                         holdCount++;
                     } else {
@@ -561,9 +561,9 @@ bool doActions(int vkey, XY* pcursor)
             {
                 int next = stepCursorPos(pcursor->y, -1);
                 if (next != pcursor->y) {
-                    cursorClear(pcursor);
+                    cursorClear(pcursor, grid, row_counts, col_counts);
                     pcursor->y = next;
-                    cursorDraw(pcursor);
+                    cursorDraw(pcursor, grid, row_counts, col_counts);
                     if (checkRepeatableActions(pcursor)) {
                         holdCount++;
                     } else {
@@ -577,9 +577,9 @@ bool doActions(int vkey, XY* pcursor)
             {
                 int next = stepCursorPos(pcursor->x, 1);
                 if (next != pcursor->x) {
-                    cursorClear(pcursor);
+                    cursorClear(pcursor, grid, row_counts, col_counts);
                     pcursor->x = next;
-                    cursorDraw(pcursor);
+                    cursorDraw(pcursor, grid, row_counts, col_counts);
                     if (checkRepeatableActions(pcursor)) {
                         holdCount++;
                     } else {
@@ -593,9 +593,9 @@ bool doActions(int vkey, XY* pcursor)
             {
                 int next = stepCursorPos(pcursor->x, -1);
                 if (next != pcursor->x) {
-                    cursorClear(pcursor);
+                    cursorClear(pcursor, grid, row_counts, col_counts);
                     pcursor->x = next;
-                    cursorDraw(pcursor);
+                    cursorDraw(pcursor, grid, row_counts, col_counts);
                     if (checkRepeatableActions(pcursor)) {
                         holdCount++;
                     } else {
@@ -702,9 +702,9 @@ bool doActions(int vkey, XY* pcursor)
         case KEY_k:
             if (getKeyState(KEY_K)==true || getKeyState(KEY_k)==true)
             {
-                cursorClear(pcursor);
+                cursorClear(pcursor, grid, row_counts, col_counts);
                 clearMemoMarks();
-                cursorDraw(pcursor);
+                cursorDraw(pcursor, grid, row_counts, col_counts);
             }
             break;
         case KEY_Z:
@@ -743,7 +743,7 @@ bool doActions(int vkey, XY* pcursor)
                     pcursor->y = 0;
                 }
                 drawScreen(false);
-                cursorDraw(pcursor);
+                cursorDraw(pcursor, grid, row_counts, col_counts);
             }
             break;
         case KEY_L:
@@ -779,7 +779,7 @@ bool doActions(int vkey, XY* pcursor)
 
                 pcursor->x = 0;
                 pcursor->y = 0;
-                cursorDraw(pcursor);
+                cursorDraw(pcursor, grid, row_counts, col_counts);
                 clearKeyBuffer(200);
             }
             break;
@@ -811,7 +811,7 @@ bool doActions(int vkey, XY* pcursor)
                     sayGoodbye();
                 } else {
                     drawScreen(false);
-                    cursorDraw(pcursor);
+                    cursorDraw(pcursor, grid, row_counts, col_counts);
                 }
                 clearKeyBuffer(200);
             }
@@ -855,7 +855,7 @@ bool doActions(int vkey, XY* pcursor)
 
                 showHelp(true);
                 resetGameJoystick();
-                cursorDraw(pcursor);
+                cursorDraw(pcursor, grid, row_counts, col_counts);
                 clearKeyBuffer(300);
             }
             break;
@@ -867,7 +867,7 @@ bool doActions(int vkey, XY* pcursor)
 
                 showOptions(true);
                 resetGameJoystick();
-                cursorDraw(pcursor);
+                cursorDraw(pcursor, grid, row_counts, col_counts);
                 clearKeyBuffer(300);
             }
             break;
@@ -1117,10 +1117,10 @@ bool joystickMoveCursor(uint8_t dir, XY* pcursor)
         return false;
     }
 
-    cursorClear(pcursor);
+    cursorClear(pcursor, grid, row_counts, col_counts);
     pcursor->x = nx;
     pcursor->y = ny;
-    cursorDraw(pcursor);
+    cursorDraw(pcursor, grid, row_counts, col_counts);
 
     if (checkRepeatableActions(pcursor)) {
         holdCount++;
