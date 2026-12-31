@@ -70,6 +70,8 @@ int bms_width = 210; int bms_height = 42;
 bool doActions(int vkey, XY* pcursor);
 void sayGoodbye();
 void drawScreen(bool recalcCounts);
+void drawCursor(XY* pcursor);
+void drawClueTotals(XY* pcursor);
 int loadDialogGUI(int cid);
 int loadFileInfo(char* puzzles_fname);
 int loadUserInfo(char* userinfo_fname);
@@ -280,7 +282,7 @@ int main(int argc, char **argv) {
 
         cursor.x = 0;
         cursor.y = 0;
-        cursorDraw(&cursor, grid, row_counts, col_counts);
+        drawCursor(&cursor);
 
         applyKeyRepeatSetting();
         resetJoysticks();
@@ -299,12 +301,12 @@ int main(int argc, char **argv) {
                 exit = doJoystickActions(&cursor);
             }
 
-            // Show Hold Count
-            // Clear enough width for "Hold Count: 00" (plus 3-digit counts)
+            // Show Hold count
+            // Clear enough width for "Hold: 00" (plus 3-digit counts)
             if (holdDisplayDirty || holdCount != shownHoldCount) {
                 debugPrep(dims.scrWidthChars - 16, 1, 15, 1, BRIGHT_WHITE);
                 if (holdCount > 0) {
-                    printf("Hold Count: %02d",holdCount);
+                    printf("Hold: %02d",holdCount);
                 }
                 shownHoldCount = holdCount;
                 holdDisplayDirty = false;
@@ -475,7 +477,7 @@ void doMark(XY* pcursor, uint8_t type, bool noCursorChange)
             }
         }
     }
-    if (!noCursorChange) cursorDraw(pcursor, grid, row_counts, col_counts);
+    if (!noCursorChange) drawCursor(pcursor);
 }
 
 // check if any of the repeatable action keys are still pressed
@@ -547,7 +549,7 @@ bool doActions(int vkey, XY* pcursor)
                 if (next != pcursor->y) {
                     cursorClear(pcursor, grid, row_counts, col_counts);
                     pcursor->y = next;
-                    cursorDraw(pcursor, grid, row_counts, col_counts);
+                    drawCursor(pcursor);
                     if (checkRepeatableActions(pcursor)) {
                         holdCount++;
                     } else {
@@ -563,7 +565,7 @@ bool doActions(int vkey, XY* pcursor)
                 if (next != pcursor->y) {
                     cursorClear(pcursor, grid, row_counts, col_counts);
                     pcursor->y = next;
-                    cursorDraw(pcursor, grid, row_counts, col_counts);
+                    drawCursor(pcursor);
                     if (checkRepeatableActions(pcursor)) {
                         holdCount++;
                     } else {
@@ -579,7 +581,7 @@ bool doActions(int vkey, XY* pcursor)
                 if (next != pcursor->x) {
                     cursorClear(pcursor, grid, row_counts, col_counts);
                     pcursor->x = next;
-                    cursorDraw(pcursor, grid, row_counts, col_counts);
+                    drawCursor(pcursor);
                     if (checkRepeatableActions(pcursor)) {
                         holdCount++;
                     } else {
@@ -595,7 +597,7 @@ bool doActions(int vkey, XY* pcursor)
                 if (next != pcursor->x) {
                     cursorClear(pcursor, grid, row_counts, col_counts);
                     pcursor->x = next;
-                    cursorDraw(pcursor, grid, row_counts, col_counts);
+                    drawCursor(pcursor);
                     if (checkRepeatableActions(pcursor)) {
                         holdCount++;
                     } else {
@@ -704,7 +706,7 @@ bool doActions(int vkey, XY* pcursor)
             {
                 cursorClear(pcursor, grid, row_counts, col_counts);
                 clearMemoMarks();
-                cursorDraw(pcursor, grid, row_counts, col_counts);
+                drawCursor(pcursor);
             }
             break;
         case KEY_Z:
@@ -743,7 +745,7 @@ bool doActions(int vkey, XY* pcursor)
                     pcursor->y = 0;
                 }
                 drawScreen(false);
-                cursorDraw(pcursor, grid, row_counts, col_counts);
+                drawCursor(pcursor);
             }
             break;
         case KEY_L:
@@ -779,7 +781,7 @@ bool doActions(int vkey, XY* pcursor)
 
                 pcursor->x = 0;
                 pcursor->y = 0;
-                cursorDraw(pcursor, grid, row_counts, col_counts);
+                drawCursor(pcursor);
                 clearKeyBuffer(200);
             }
             break;
@@ -811,7 +813,7 @@ bool doActions(int vkey, XY* pcursor)
                     sayGoodbye();
                 } else {
                     drawScreen(false);
-                    cursorDraw(pcursor, grid, row_counts, col_counts);
+                    drawCursor(pcursor);
                 }
                 clearKeyBuffer(200);
             }
@@ -855,7 +857,7 @@ bool doActions(int vkey, XY* pcursor)
 
                 showHelp(true);
                 resetGameJoystick();
-                cursorDraw(pcursor, grid, row_counts, col_counts);
+                drawCursor(pcursor);
                 clearKeyBuffer(300);
             }
             break;
@@ -867,7 +869,7 @@ bool doActions(int vkey, XY* pcursor)
 
                 showOptions(true);
                 resetGameJoystick();
-                cursorDraw(pcursor, grid, row_counts, col_counts);
+                drawCursor(pcursor);
                 clearKeyBuffer(300);
             }
             break;
@@ -1120,7 +1122,7 @@ bool joystickMoveCursor(uint8_t dir, XY* pcursor)
     cursorClear(pcursor, grid, row_counts, col_counts);
     pcursor->x = nx;
     pcursor->y = ny;
-    cursorDraw(pcursor, grid, row_counts, col_counts);
+    drawCursor(pcursor);
 
     if (checkRepeatableActions(pcursor)) {
         holdCount++;
@@ -1197,6 +1199,55 @@ void drawScreen(bool recalcCounts)
     if (config.opt_show_clue) {
         TAB(2,7);setColours(WHITE,BLACK);printf("CLUE: %s",puzzinfo[current_puzzid-1].clue);
     }
+}
+
+void drawCursor(XY* pcursor)
+{
+    cursorDraw(pcursor, grid, row_counts, col_counts);
+    drawClueTotals(pcursor);
+}
+
+void drawClueTotals(XY* pcursor)
+{
+    int col = dims.scrWidthChars - 29;
+    int width = 12;
+    if (col < 1) return;
+
+    if (!config.opt_show_totals) {
+        debugPrep(col, 1, width, 1, BLACK);
+        return;
+    }
+
+    int row_total = 0;
+    int q = 0;
+    for (int k = 0; k < dims.gs; k++) {
+        int count = row_counts[pcursor->y][k] & 0x7F;
+        if (count > 0) {
+            row_total += count;
+            q++;
+        }
+    }
+    if (q > 0) row_total += q - 1;
+
+    int col_total = 0;
+    q = 0;
+    for (int k = 0; k < dims.gs; k++) {
+        int count = col_counts[pcursor->x][k] & 0x7F;
+        if (count > 0) {
+            col_total += count;
+            q++;
+        }
+    }
+    if (q > 0) col_total += q - 1;
+
+    char totalText[20];
+    sprintf(totalText, "R:%d C:%d", row_total, col_total);
+    int len = strlen(totalText);
+    if (len > width) len = width;
+
+    debugPrep(col, 1, width, 1, BRIGHT_CYAN);
+    TAB(col + width - len, 1);
+    printf("%s", totalText);
 }
 
 void showFinalBitmap(int id, int X, int Y, int MS)
@@ -1777,6 +1828,8 @@ void loadOptions(const char *fname)
             config.opt_show_minimap = atoi(buff + 13) != 0;
         } else if (strncmp(buff, "show_clue=", 10) == 0) {
             config.opt_show_clue = atoi(buff + 10) != 0;
+        } else if (strncmp(buff, "show_totals=", 12) == 0) {
+            config.opt_show_totals = atoi(buff + 12) != 0;
         } else if (strncmp(buff, "cursor_wrap=", 12) == 0) {
             config.opt_cursor_wrap = atoi(buff + 12) != 0;
         } else if (strncmp(buff, "key_repeat=", 11) == 0) {
@@ -1800,6 +1853,7 @@ bool saveOptions(const char *fname)
     fprintf(fptr, "toggle_marks=%d\n", config.opt_toggle_marks ? 1 : 0);
     fprintf(fptr, "show_minimap=%d\n", config.opt_show_minimap ? 1 : 0);
     fprintf(fptr, "show_clue=%d\n", config.opt_show_clue ? 1 : 0);
+    fprintf(fptr, "show_totals=%d\n", config.opt_show_totals ? 1 : 0);
     fprintf(fptr, "cursor_wrap=%d\n", config.opt_cursor_wrap ? 1 : 0);
     fprintf(fptr, "key_repeat=%d\n", config.opt_key_repeat);
     fprintf(fptr, "one_button=%d\n", config.opt_joystick_1button ? 1 : 0);
@@ -2369,33 +2423,36 @@ void showOptions(bool bDrawScreen)
         if (config.opt_key_repeat < 0) config.opt_key_repeat = 0;
         if (config.opt_key_repeat >= NUM_KEY_REPEAT_PRESETS) config.opt_key_repeat = NUM_KEY_REPEAT_PRESETS - 1;
 
-        drawOptionLine(9, boxWidth, "Grey out completed clues",
+        drawOptionLine(8, boxWidth, "Grey out completed clues",
                 config.opt_auto_grey ? "ON" : "OFF", sel == 0,
                 config.opt_auto_grey ? BRIGHT_GREEN : BRIGHT_RED);
-        drawOptionLine(11, boxWidth, "Auto-cross completed lines",
+        drawOptionLine(10, boxWidth, "Auto-cross completed lines",
                 config.opt_auto_complete ? "ON" : "OFF", sel == 1,
                 config.opt_auto_complete ? BRIGHT_GREEN : BRIGHT_RED);
-        drawOptionLine(13, boxWidth, "Toggle marking mode",
+        drawOptionLine(12, boxWidth, "Toggle marking mode",
                 config.opt_toggle_marks ? "ON" : "OFF", sel == 2,
                 config.opt_toggle_marks ? BRIGHT_GREEN : BRIGHT_RED);
-        drawOptionLine(15, boxWidth, "Show mini-map",
+        drawOptionLine(14, boxWidth, "Show mini-map",
                 config.opt_show_minimap ? "ON" : "OFF", sel == 3,
                 config.opt_show_minimap ? BRIGHT_GREEN : BRIGHT_RED);
-        drawOptionLine(17, boxWidth, "Show clue",
+        drawOptionLine(16, boxWidth, "Show clue",
                 config.opt_show_clue ? "ON" : "OFF", sel == 4,
                 config.opt_show_clue ? BRIGHT_GREEN : BRIGHT_RED);
-        drawOptionLine(19, boxWidth, "Cursor wraps at edges",
-                config.opt_cursor_wrap ? "ON" : "OFF", sel == 5,
+        drawOptionLine(18, boxWidth, "Show clue totals",
+                config.opt_show_totals ? "ON" : "OFF", sel == 5,
+                config.opt_show_totals ? BRIGHT_GREEN : BRIGHT_RED);
+        drawOptionLine(20, boxWidth, "Cursor wraps at edges",
+                config.opt_cursor_wrap ? "ON" : "OFF", sel == 6,
                 config.opt_cursor_wrap ? BRIGHT_GREEN : BRIGHT_RED);
-        drawOptionLine(21, boxWidth, "Key-repeat speed",
-                keyRepeatPresets[config.opt_key_repeat].name, sel == 6,
+        drawOptionLine(22, boxWidth, "Key-repeat speed",
+                keyRepeatPresets[config.opt_key_repeat].name, sel == 7,
                 BRIGHT_YELLOW);
-        drawOptionLine(23, boxWidth, "1-button joystick",
-                config.opt_joystick_1button ? "ON" : "OFF", sel == 7,
+        drawOptionLine(24, boxWidth, "1-button joystick",
+                config.opt_joystick_1button ? "ON" : "OFF", sel == 8,
                 config.opt_joystick_1button ? BRIGHT_GREEN : BRIGHT_RED);
-        drawOptionLine(25, boxWidth, "Joystick test", "Run", sel == 8,
+        drawOptionLine(26, boxWidth, "Joystick test", "Run", sel == 9,
                 BRIGHT_YELLOW);
-        drawOptionLine(27, boxWidth, "Close options", "Run", sel == 9,
+        drawOptionLine(28, boxWidth, "Close options", "Run", sel == 10,
                 BRIGHT_YELLOW);
 
         const char *desc;
@@ -2405,27 +2462,28 @@ void showOptions(bool bDrawScreen)
             case 2: desc = config.opt_toggle_marks ? "Pressing a mark again clears it." : "Mark keys always set; D erases."; break;
             case 3: desc = "Shows a small preview of the board."; break;
             case 4: desc = "Shows the puzzle clue under the logo."; break;
-            case 5: desc = config.opt_cursor_wrap ? "Moving past an edge wraps around." : "Cursor stops at the grid edges."; break;
-            case 6: desc = "How fast a held key repeats."; break;
-            case 7: desc = config.opt_joystick_1button ? "Button 1 cycles fill, cross, clear." : "Button 1 fills; Button 2 crosses."; break;
-            case 8: desc = "Check joystick directions and button bits."; break;
+            case 5: desc = config.opt_show_totals ? "Shows row/column clue space totals." : "Hides row/column clue space totals."; break;
+            case 6: desc = config.opt_cursor_wrap ? "Moving past an edge wraps around." : "Cursor stops at the grid edges."; break;
+            case 7: desc = "How fast a held key repeats."; break;
+            case 8: desc = config.opt_joystick_1button ? "Button 1 cycles fill, cross, clear." : "Button 1 fills; Button 2 crosses."; break;
+            case 9: desc = "Check joystick directions and button bits."; break;
             default: desc = "Close the options screen."; break;
         }
         setColours(BRIGHT_WHITE, BLACK);
-        centreTextInWidth((char*)desc, 29, boxWidth);
+        centreTextInWidth((char*)desc, 30, boxWidth);
 
         setColours(BRIGHT_YELLOW, BLACK);
-        centreTextInWidth("Up/Down: select  Space/Enter: change", 32, boxWidth);
-        centreTextInWidth("Left/Right: adjust  Q or ESC: close", 34, boxWidth);
+        centreTextInWidth("Up/Down: select  Space/Enter: change", 33, boxWidth);
+        centreTextInWidth("Left/Right: adjust  Q or ESC: close", 35, boxWidth);
 
         uint8_t vkey = waitMenuInput();
         int dir = 0;
         switch (vkey) {
             case KEY_UP:
-                sel = (sel + 9) % 10;
+                sel = (sel + 10) % 11;
                 break;
             case KEY_DOWN:
-                sel = (sel + 1) % 10;
+                sel = (sel + 1) % 11;
                 break;
             case KEY_LEFT:
                 dir = -1;
@@ -2448,12 +2506,12 @@ void showOptions(bool bDrawScreen)
                 break;
         }
         if (dir != 0) {
-            if (sel == 8) {
+            if (sel == 9) {
                 showJoystickTest();
                 resetMenuJoystick();
                 continue;
             }
-            if (sel == 9) {
+            if (sel == 10) {
                 done = true;
                 continue;
             }
@@ -2463,12 +2521,13 @@ void showOptions(bool bDrawScreen)
                 case 2: config.opt_toggle_marks = !config.opt_toggle_marks; break;
                 case 3: config.opt_show_minimap = !config.opt_show_minimap; break;
                 case 4: config.opt_show_clue = !config.opt_show_clue; break;
-                case 5: config.opt_cursor_wrap = !config.opt_cursor_wrap; break;
-                case 6:
+                case 5: config.opt_show_totals = !config.opt_show_totals; break;
+                case 6: config.opt_cursor_wrap = !config.opt_cursor_wrap; break;
+                case 7:
                     config.opt_key_repeat = (config.opt_key_repeat + dir + NUM_KEY_REPEAT_PRESETS) % NUM_KEY_REPEAT_PRESETS;
                     applyKeyRepeatSetting();
                     break;
-                case 7: config.opt_joystick_1button = !config.opt_joystick_1button; break;
+                case 8: config.opt_joystick_1button = !config.opt_joystick_1button; break;
             }
             saveOptions("user/options.cfg");
         }

@@ -107,6 +107,7 @@ typedef struct {
     bool opt_toggle_marks;   // repeated mark press toggles the mark
     bool opt_show_minimap;   // show the mini-map preview
     bool opt_show_clue;      // show the puzzle clue under the logo
+    bool opt_show_totals;    // show row/column clue space totals
     bool opt_cursor_wrap;    // wrap cursor at grid edges
     int opt_key_repeat;      // key repeat speed preset
     bool opt_joystick_1button; // one-button joystick cycles mark types
