@@ -21,6 +21,17 @@ typedef struct {
     int state;
 } PUZZINFO; 
 
+typedef struct {
+    int x;
+    int y;
+} PUZZLE_LAYOUT;
+
+typedef struct {
+    int gs;
+    int headerY;
+    int count;
+} PUZZLE_GROUP;
+
 const uint8_t screen_mode = 0;
 
 // Maximum grid size
@@ -29,6 +40,14 @@ const uint8_t screen_mode = 0;
 uint8_t* grid;
 uint8_t* guess;
 PUZZINFO* puzzinfo;
+PUZZLE_LAYOUT* puzz_layout = NULL;
+PUZZLE_GROUP* puzz_groups = NULL;
+int puzz_group_count = 0;
+int puzz_scroll = 0;
+int puzz_max_scroll = 0;
+int puzz_tile_size = 64;
+int puzz_view_bottom = 464;
+int puzz_grid_w = 9;
 // puzzinfo.state 
 #define PUZ_NEW 0
 #define PUZ_DONE 1
@@ -56,6 +75,10 @@ int loadFileInfo(char* puzzles_fname);
 int loadUserInfo(char* userinfo_fname);
 int writeUserInfo(char *userinfo_fname);
 void loadPuzzleGuess(int idx);
+void buildPuzzleLayout(int picgrid_size, int picgrid_w);
+void freePuzzleLayout();
+void ensurePuzzleVisible(int idx);
+int findPuzzleNeighbor(int idx, int dx, int dy);
 bool createGrids(int GS);
 void deleteRowColCounts();
 void redraw_screen(uint8_t* g);
@@ -297,6 +320,7 @@ prog_exit:
     kbuf_deinit();
 
     free(puzzinfo);
+    freePuzzleLayout();
     free(grid);
     free(guess);
     clearUndoList();
@@ -1208,14 +1232,184 @@ void loadPuzzleGuess(int idx)
     }
 }
 
+void freePuzzleLayout()
+{
+    free(puzz_layout);
+    puzz_layout = NULL;
+    free(puzz_groups);
+    puzz_groups = NULL;
+    puzz_group_count = 0;
+    puzz_scroll = 0;
+    puzz_max_scroll = 0;
+}
+
+void buildPuzzleLayout(int picgrid_size, int picgrid_w)
+{
+    freePuzzleLayout();
+    puzz_tile_size = picgrid_size;
+    puzz_grid_w = picgrid_w;
+    if (num_puzz <= 0) return;
+
+    puzz_layout = (PUZZLE_LAYOUT*)calloc(num_puzz, sizeof(PUZZLE_LAYOUT));
+    puzz_groups = (PUZZLE_GROUP*)calloc(num_puzz, sizeof(PUZZLE_GROUP));
+    if (!puzz_layout || !puzz_groups) {
+        freePuzzleLayout();
+        return;
+    }
+
+    int sizes[32];
+    int nSizes = 0;
+    for (int idx = 0; idx < num_puzz; idx++) {
+        int gs = puzzinfo[idx].gs;
+        bool found = false;
+        for (int s = 0; s < nSizes; s++) {
+            if (sizes[s] == gs) { found = true; break; }
+        }
+        if (!found && nSizes < 32) sizes[nSizes++] = gs;
+    }
+    for (int i = 0; i < nSizes; i++) {
+        for (int j = i + 1; j < nSizes; j++) {
+            if (sizes[j] < sizes[i]) {
+                int tmp = sizes[i];
+                sizes[i] = sizes[j];
+                sizes[j] = tmp;
+            }
+        }
+    }
+
+    int curY = 16;
+    int maxBottom = curY;
+    for (int s = 0; s < nSizes; s++) {
+        int gs = sizes[s];
+        int count = 0;
+        for (int idx = 0; idx < num_puzz; idx++) {
+            if (puzzinfo[idx].gs == gs) count++;
+        }
+        if (count == 0) continue;
+
+        int rows = (count + picgrid_w - 1) / picgrid_w;
+        int headerY = curY;
+        int itemsY = headerY + 12;
+        int k = 0;
+        for (int idx = 0; idx < num_puzz; idx++) {
+            if (puzzinfo[idx].gs != gs) continue;
+            puzz_layout[idx].x = 8 + (k % picgrid_w) * picgrid_size;
+            puzz_layout[idx].y = itemsY + (k / picgrid_w) * picgrid_size;
+            k++;
+        }
+
+        puzz_groups[puzz_group_count].gs = gs;
+        puzz_groups[puzz_group_count].headerY = headerY;
+        puzz_groups[puzz_group_count].count = count;
+        puzz_group_count++;
+
+        int bottom = itemsY + rows * picgrid_size;
+        if (bottom > maxBottom) maxBottom = bottom;
+        curY = bottom + 6;
+    }
+
+    // Leave room above the bottom help line for the selected clue/description.
+    puzz_view_bottom = dims.scrHeightPix - 32;
+    puzz_max_scroll = (maxBottom > puzz_view_bottom) ? (maxBottom - puzz_view_bottom) : 0;
+}
+
+void ensurePuzzleVisible(int idx)
+{
+    if (!puzz_layout || idx < 0 || idx >= num_puzz) return;
+    int top = 16;
+    int bottom = puzz_view_bottom;
+    int y0 = puzz_layout[idx].y;
+    int y1 = y0 + puzz_tile_size;
+    if (y0 - puzz_scroll < top) puzz_scroll = y0 - top;
+    if (y1 - puzz_scroll > bottom) puzz_scroll = y1 - bottom;
+    if (puzz_scroll < 0) puzz_scroll = 0;
+    if (puzz_scroll > puzz_max_scroll) puzz_scroll = puzz_max_scroll;
+}
+
+int findPuzzleNeighbor(int idx, int dx, int dy)
+{
+    if (!puzz_layout || idx < 0 || idx >= num_puzz) return idx;
+    int cx = puzz_layout[idx].x;
+    int cy = puzz_layout[idx].y;
+
+    if (dx != 0) {
+        int best = -1;
+        int bestDist = 0;
+        for (int i = 0; i < num_puzz; i++) {
+            if (i == idx || puzz_layout[i].y != cy) continue;
+            int ix = puzz_layout[i].x;
+            if (dx < 0 && ix < cx) {
+                int d = cx - ix;
+                if (best < 0 || d < bestDist) { best = i; bestDist = d; }
+            } else if (dx > 0 && ix > cx) {
+                int d = ix - cx;
+                if (best < 0 || d < bestDist) { best = i; bestDist = d; }
+            }
+        }
+        return (best >= 0) ? best : idx;
+    }
+
+    if (dy != 0) {
+        int targetY = -1;
+        for (int i = 0; i < num_puzz; i++) {
+            int iy = puzz_layout[i].y;
+            if (dy > 0 && iy > cy) {
+                if (targetY < 0 || iy < targetY) targetY = iy;
+            } else if (dy < 0 && iy < cy) {
+                if (targetY < 0 || iy > targetY) targetY = iy;
+            }
+        }
+        if (targetY < 0) return idx;
+
+        int best = -1;
+        int bestDist = 0;
+        for (int i = 0; i < num_puzz; i++) {
+            if (puzz_layout[i].y != targetY) continue;
+            int ix = puzz_layout[i].x;
+            int d = (ix > cx) ? (ix - cx) : (cx - ix);
+            if (best < 0 || d < bestDist) { best = i; bestDist = d; }
+        }
+        return (best >= 0) ? best : idx;
+    }
+
+    return idx;
+}
+
+void showSelectedPuzzleText(int selid)
+{
+    if (selid < 0 || selid >= num_puzz) return;
+    int row = dims.scrHeightChars - 3;
+    int y = row * 8;
+    vdp_set_graphics_colour(0, BLACK);
+    vdp_filled_rectangle(0, y, dims.scrWidthPix - 1, y + 7);
+
+    const char* label;
+    const char* text;
+    if (puzzinfo[selid].state == PUZ_DONE) {
+        label = "Description: ";
+        text = puzzinfo[selid].title;
+    } else {
+        label = "Clue: ";
+        text = puzzinfo[selid].clue;
+    }
+
+    vdp_write_at_graphics_cursor();
+    vdp_move_to(16, y);
+    setColours(BRIGHT_CYAN, BLACK);
+    printf("%s", label);
+    setColours(BRIGHT_WHITE, BLACK);
+    printf("%s", text);
+}
+
 void displayPuzzleGrid(int fromID, int picgrid_size, int picgrid_w, int picgrid_h)
 {
-    int pic_row = 0, pic_col = 0;
+    (void)fromID;
+    (void)picgrid_w;
+    (void)picgrid_h;
     int qbuffid = 2, rbuffid = 3;
     int qbsize = 40;
     int buffid = 4;
-    char rgb2fname[20] = "data/";
-    int C1,C2,MS;
+    int C1 = BLUE, C2 = WHITE, MS = 40;
 
     CLS;
     title("Select a Puzzle", 14, 11);
@@ -1224,11 +1418,25 @@ void displayPuzzleGrid(int fromID, int picgrid_size, int picgrid_w, int picgrid_
 
     load_bitmap_file("data/q2.rgb2", qbsize, qbsize, qbuffid);
     load_bitmap_file("data/r2.rgb2", qbsize, qbsize, rbuffid);
-    
+
+    // Size section headings
+    for (int g = 0; g < puzz_group_count; g++) {
+        int hy = puzz_groups[g].headerY - puzz_scroll;
+        if (hy < 16 || hy + 8 > puzz_view_bottom) continue;
+        setColours(BRIGHT_YELLOW, BLACK);
+        vdp_write_at_graphics_cursor();
+        vdp_move_to(8, hy);
+        printf("%dx%d  (%d puzzles)", puzz_groups[g].gs, puzz_groups[g].gs, puzz_groups[g].count);
+    }
+
+    // Puzzles, grouped by size in the layout
     for (int idx=0; idx<num_puzz; idx++)
     {
-        int x = 8 + (pic_col*picgrid_size);
-        int y = 16 + (pic_row*picgrid_size);
+        if (!puzz_layout) break;
+        int x = puzz_layout[idx].x;
+        int y = puzz_layout[idx].y - puzz_scroll;
+        if (y < 16 || y + picgrid_size > puzz_view_bottom) continue;
+
         switch(puzzinfo[idx].gs)
         {
             case 10:
@@ -1282,15 +1490,7 @@ void displayPuzzleGrid(int fromID, int picgrid_size, int picgrid_w, int picgrid_
         setColours(C2, BLACK);
         vdp_write_at_graphics_cursor();
         vdp_move_to(x+4, y+12); printf("%dx%d",puzzinfo[idx].gs, puzzinfo[idx].gs);
-        
-        // Next grid square
-        pic_col++;
-        if (pic_col==picgrid_w) {
-            pic_row++;
-            pic_col = 0;
-        }
     }
-
 }
 
 int loadDialogGUI(int cid)
@@ -1302,19 +1502,20 @@ int loadDialogGUI(int cid)
         int picgrid_w = (int)((dims.scrWidthPix - 16) / picgrid_size);
         int picgrid_h = (int)((dims.scrHeightPix - 32) / picgrid_size);
 
-
-        // Display a grid of puzzles
-        displayPuzzleGrid(0, picgrid_size, picgrid_w, picgrid_h);
+        buildPuzzleLayout(picgrid_size, picgrid_w);
+        puzz_scroll = 0;
 
         // Interactive GUI - arrow-keys and Enter
-        int offx,offy;
-        int selx=0, sely=0;
-        if (cid>0) {
+        if (cid > 0 && cid <= num_puzz) {
             selid = cid-1;
-            selx = selid % picgrid_w;
-            sely = (int) (selid / picgrid_w);
         }
-        
+        ensurePuzzleVisible(selid);
+
+        // Display a grid of puzzles grouped by size
+        displayPuzzleGrid(0, picgrid_size, picgrid_w, picgrid_h);
+        showSelectedPuzzleText(selid);
+
+        int offx,offy;
         bool selected = false;
         int vkey;
         clearKeyBuffer(300);
@@ -1322,8 +1523,9 @@ int loadDialogGUI(int cid)
         bool bClearPuzzleOnLoad = false;
         while (!selected)
         {
-            offx = 8 + (selx*picgrid_size);
-            offy = 16 + (sely*picgrid_size);
+            if (!puzz_layout) break;
+            offx = puzz_layout[selid].x;
+            offy = puzz_layout[selid].y - puzz_scroll;
             setColours(BRIGHT_RED,BLACK);
             vdp_rectangle(offx,offy,offx+picgrid_size-1,offy+picgrid_size-1);
             vdp_rectangle(offx+1,offy+1,offx+picgrid_size-2,offy+picgrid_size-2);
@@ -1336,42 +1538,36 @@ int loadDialogGUI(int cid)
 
             switch (vkey) {
                 case KEY_DOWN:
-                    if (selid+picgrid_w < num_puzz)
-                    {
-                        selid+=picgrid_w;
-                        sely+=1;
+                {
+                    int oldScroll = puzz_scroll;
+                    selid = findPuzzleNeighbor(selid, 0, 1);
+                    ensurePuzzleVisible(selid);
+                    if (puzz_scroll != oldScroll) {
+                        displayPuzzleGrid(0, picgrid_size, picgrid_w, picgrid_h);
+                        resetMenuJoystick();
                     }
+                    showSelectedPuzzleText(selid);
                     break;
+                }
                 case KEY_UP:
-                    if (selid-picgrid_w >= 0)
-                    {
-                        selid-=picgrid_w;
-                        sely-=1;
+                {
+                    int oldScroll = puzz_scroll;
+                    selid = findPuzzleNeighbor(selid, 0, -1);
+                    ensurePuzzleVisible(selid);
+                    if (puzz_scroll != oldScroll) {
+                        displayPuzzleGrid(0, picgrid_size, picgrid_w, picgrid_h);
+                        resetMenuJoystick();
                     }
+                    showSelectedPuzzleText(selid);
                     break;
+                }
                 case KEY_LEFT:
-                    if (selid > 0)
-                    {
-                        selid-=1;
-                        selx-=1;
-                        if (selx<0)
-                        {
-                            selx=picgrid_w-1;
-                            sely-=1;
-                        }
-                    }
+                    selid = findPuzzleNeighbor(selid, -1, 0);
+                    showSelectedPuzzleText(selid);
                     break;
                 case KEY_RIGHT:
-                    if (selid < (num_puzz-1))
-                    {
-                        selid++;
-                        selx+=1;
-                        if (selx >= picgrid_w)
-                        {
-                            selx=0;
-                            sely++;
-                        }
-                    }
+                    selid = findPuzzleNeighbor(selid, 1, 0);
+                    showSelectedPuzzleText(selid);
                     break;
                 case MENU_KEY_JOY_B1:
                 case KEY_enter:
@@ -1396,6 +1592,7 @@ int loadDialogGUI(int cid)
                     clearKeyStates();
                     CLS;
                     displayPuzzleGrid(0, picgrid_size, picgrid_w, picgrid_h);
+                    showSelectedPuzzleText(selid);
                     resetMenuJoystick();
                     break;
                 case KEY_O:
@@ -1405,6 +1602,7 @@ int loadDialogGUI(int cid)
                     clearKeyStates();
                     CLS;
                     displayPuzzleGrid(0, picgrid_size, picgrid_w, picgrid_h);
+                    showSelectedPuzzleText(selid);
                     resetMenuJoystick();
                     break;
                 case KEY_R:
@@ -1419,6 +1617,7 @@ int loadDialogGUI(int cid)
                         clearKeyStates();
                         CLS;
                         displayPuzzleGrid(0, picgrid_size, picgrid_w, picgrid_h);
+                        showSelectedPuzzleText(selid);
                         resetMenuJoystick();
                     }
                     break;
@@ -2212,7 +2411,7 @@ void showOptions(bool bDrawScreen)
             case 8: desc = "Check joystick directions and button bits."; break;
             default: desc = "Close the options screen."; break;
         }
-        setColours(WHITE, BLACK);
+        setColours(BRIGHT_WHITE, BLACK);
         centreTextInWidth((char*)desc, 29, boxWidth);
 
         setColours(BRIGHT_YELLOW, BLACK);
