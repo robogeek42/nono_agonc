@@ -1,4 +1,4 @@
-24
+27
 1,10,P0001.dat,Black Cat,A witch's friend
 2,10,P0002.dat,Cherries,To top your cupcake
 3,10,P0003.dat,Helicopter,VTOL craft
@@ -23,3 +23,6 @@
 22,20,P0022.dat,Bomb,Boom boom shake the room
 23,20,P0023.dat,Pirate Galley,on the high seas
 24,25,P0024.dat,Proposal,a ring
+25,25,P0025.dat,Globe,you spin me round
+26,25,P0026.dat,Butterfly,Flutter by
+27,15,P0027.dat,Kitten,little puss
