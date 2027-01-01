@@ -1256,11 +1256,12 @@ void showFinalBitmap(int id, int X, int Y, int MS)
     int buffid = 4;
     int idx = id - 1;
     strcpy(&rgb2fname[5], puzzinfo[idx].fname);
-    rgb2fname[5+7]='r';
-    rgb2fname[5+8]='g';
-    rgb2fname[5+9]='b';
-    rgb2fname[5+10]='2';
-    rgb2fname[5+11]=0;
+    char *dot = strrchr(rgb2fname, '.');
+    if (dot) {
+        strcpy(dot, ".rgb2");
+    } else {
+        strcat(rgb2fname, ".rgb2");
+    }
     setColours(BRIGHT_CYAN, BLACK);
     vdp_rectangle(X-1, Y-1, X+MS, Y+MS);
     setColours(BLACK, BLACK);

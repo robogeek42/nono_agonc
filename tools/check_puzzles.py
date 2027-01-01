@@ -4,7 +4,7 @@
 Usage (from the repository root or anywhere):
     python3 tools/check_puzzles.py
     python3 tools/check_puzzles.py 23 24 25
-    python3 tools/check_puzzles.py data/150024.dat
+    python3 tools/check_puzzles.py data/P0024.dat
     python3 tools/check_puzzles.py --show-solutions 24
     python3 tools/check_puzzles.py --show-diffs 24
     python3 tools/check_puzzles.py --show-solutions --show-diffs 24
@@ -285,6 +285,17 @@ def print_diffs(solutions):
     print(f"  Total differing cells: {len(differing)}")
 
 
+def puzzle_id_from_path(path):
+    """Return the puzzle ID encoded in a P0001.dat or legacy NNNNNN.dat name."""
+    stem = path.stem
+    if len(stem) >= 2 and stem[0] in ("P", "p") and stem[1:].isdigit():
+        return int(stem[1:])
+    try:
+        return int(stem) % 10000
+    except ValueError:
+        return None
+
+
 def resolve_targets(args):
     """Return list of (label, path) to check."""
     index = load_puzzle_index()
@@ -323,10 +334,7 @@ def resolve_targets(args):
 
         path = Path(arg)
         if path.is_file():
-            try:
-                pid = int(path.stem) % 10000
-            except ValueError:
-                pid = None
+            pid = puzzle_id_from_path(path)
             if pid in index:
                 fname, title = index[pid]
                 targets.append((f"#{pid:03d} {title} [{path.name}]", path))
@@ -334,10 +342,7 @@ def resolve_targets(args):
                 targets.append((path.name, path))
         elif (DATA / arg).is_file():
             path = DATA / arg
-            try:
-                pid = int(path.stem) % 10000
-            except ValueError:
-                pid = None
+            pid = puzzle_id_from_path(path)
             if pid in index:
                 fname, title = index[pid]
                 targets.append((f"#{pid:03d} {title} [{path.name}]", path))
