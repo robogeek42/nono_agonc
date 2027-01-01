@@ -513,10 +513,26 @@ bool checkRepeatableActions(XY* pcursor)
         repeatable=true;
     }
     if (getKeyState(KEY_1)==true) {
-        doMark(pcursor, SQ_MEMOA, false); repeatable=true;
+        if (config.opt_toggle_marks)
+        {
+            if (get_grid(guess, pcursor) == mark_state_old) {
+                doMark(pcursor, mark_state_new, false);
+            }
+        } else {
+            doMark(pcursor, SQ_MEMOA, false);
+        }
+        repeatable=true;
     }
     if (getKeyState(KEY_2)==true) {
-        doMark(pcursor, SQ_MEMOB, false); repeatable=true;
+        if (config.opt_toggle_marks)
+        {
+            if (get_grid(guess, pcursor) == mark_state_old) {
+                doMark(pcursor, mark_state_new, false);
+            }
+        } else {
+            doMark(pcursor, SQ_MEMOB, false);
+        }
+        repeatable=true;
     }
     if (joyMarkActive) {
         if (get_grid(guess, pcursor) == mark_state_old) {
@@ -680,7 +696,16 @@ bool doActions(int vkey, XY* pcursor)
                 if (!bPressed)
                 {
                     bPressed=true;
-                    doMark(pcursor, SQ_MEMOA, false); holdCount=1;
+                    mark_state_old = get_grid(guess, pcursor);
+                    if (config.opt_toggle_marks && mark_state_old == SQ_MEMOA)
+                    {
+                        mark_state_new = SQ_EMPTY;
+                    }
+                    else
+                    {
+                        mark_state_new = SQ_MEMOA;
+                    }
+                    doMark(pcursor, mark_state_new, false); holdCount=1;
                 }
             } else {
                 bPressed=false;
@@ -693,7 +718,16 @@ bool doActions(int vkey, XY* pcursor)
                 if (!bPressed)
                 {
                     bPressed=true;
-                    doMark(pcursor, SQ_MEMOB, false); holdCount=1;
+                    mark_state_old = get_grid(guess, pcursor);
+                    if (config.opt_toggle_marks && mark_state_old == SQ_MEMOB)
+                    {
+                        mark_state_new = SQ_EMPTY;
+                    }
+                    else
+                    {
+                        mark_state_new = SQ_MEMOB;
+                    }
+                    doMark(pcursor, mark_state_new, false); holdCount=1;
                 }
             } else {
                 bPressed=false;
@@ -1670,7 +1704,9 @@ int loadDialogGUI(int cid)
                             memset(guess, 0, dims.gs * dims.gs);
                         }
                     }
-                    clearKeyStates();
+                    // Drain the Y/N + Return key events so Return cannot
+                    // immediately select the puzzle after resetting it.
+                    clearKeyBuffer(300);
                     CLS;
                     displayPuzzleGrid(0, picgrid_size, picgrid_w, picgrid_h);
                     showSelectedPuzzleText(selid);
