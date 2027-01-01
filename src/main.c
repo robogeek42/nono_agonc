@@ -2261,7 +2261,7 @@ void showHelp(bool bDrawScreen)
     int vline = 9;
 
     centreTextInWidth("Nonograms are picture logic puzzles", vline++, boxWidth);
-    centreTextInWidth("in which cells in a grid must be colored or left blank", vline++, boxWidth);
+    centreTextInWidth("in which cells in a grid must be coloured or left blank", vline++, boxWidth);
     centreTextInWidth("according to numbers at the edges of the grid", vline++, boxWidth);
     centreTextInWidth("to reveal a hidden picture.", vline++, boxWidth); 
     vline++;
