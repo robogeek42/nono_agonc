@@ -1,4 +1,4 @@
-30
+36
 1,10,P0001.dat,Black Cat,A witch's friend
 2,10,P0002.dat,Cherries,To top your cupcake
 3,10,P0003.dat,Helicopter,VTOL craft
@@ -29,3 +29,9 @@
 28,25,P0028.dat,Wyvern,flying fantasy
 29,20,P0029.dat,Snail,own house?
 30,15,P0030.dat,Fishy,in the water
+31,15,P0031.dat,Gameboy,play me
+32,15,P0032.dat,Money bags,loads a money
+33,15,P0033.dat,Magic Sword,Vorpal +1
+34,20,P0034.dat,Torch,light in the dark
+35,25,P0035.dat,Present box,a gift
+36,25,P0036.dat,Puppy,Good boy
