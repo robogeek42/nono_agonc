@@ -403,10 +403,8 @@ void show_column_run(uint8_t* grid, int col, uint8_t** col_counts)
         if (count > 0) {
             if (count > 9) {
                 vdp_set_graphics_colour(0, greyed!=0?(selected?YELLOW:YELLOW):BRIGHT_YELLOW);
-                vdp_move_to(x-2, y);
-                printf("1");
-                vdp_move_to(x+3, y);
-                printf("%d", count % 10);
+                vdp_move_to(x-4, y);
+                printf("%d", count);
             } else {
                 vdp_set_graphics_colour(0, greyed!=0?(selected?WHITE:BRIGHT_BLACK):BRIGHT_WHITE);
                 vdp_move_to(x, y);
