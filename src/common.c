@@ -542,6 +542,61 @@ static uint8_t lineCell(uint8_t* guess, bool isRow, int line, int s)
     return get_grid(guess, &p);
 }
 
+// Return whether the current filled/crossed cells can still be completed
+// to exactly match the clues in scan order.
+static bool lineFeasible(uint8_t* guess, bool isRow, int line, uint8_t* clueLen, int m)
+{
+    static uint8_t ok[MAX_LINE + 1][MAX_LINE + 1];
+    int n = dims.gs;
+
+    for (int k = m; k >= 0; k--) {
+        for (int pos = n; pos >= 0; pos--) {
+            if (k == m) {
+                bool empty = true;
+                for (int s = pos; s < n; s++) {
+                    if (lineCell(guess, isRow, line, s) == SQ_FILL) {
+                        empty = false;
+                        break;
+                    }
+                }
+                ok[pos][k] = empty ? 1 : 0;
+                continue;
+            }
+
+            bool possible = false;
+            if (pos < n) {
+                uint8_t cell = lineCell(guess, isRow, line, pos);
+                // Leave this cell empty if it is not already filled.
+                if (cell != SQ_FILL && ok[pos + 1][k]) {
+                    possible = true;
+                }
+                // Start the next clue at this position.
+                int len = clueLen[k];
+                if (pos + len <= n) {
+                    bool canFill = true;
+                    for (int s = pos; s < pos + len; s++) {
+                        if (lineCell(guess, isRow, line, s) == SQ_CROSS) {
+                            canFill = false;
+                            break;
+                        }
+                    }
+                    if (canFill) {
+                        int after = pos + len;
+                        if (after == n) {
+                            if (k + 1 == m) possible = true;
+                        } else if (lineCell(guess, isRow, line, after) != SQ_FILL &&
+                                   ok[after + 1][k + 1]) {
+                            possible = true;
+                        }
+                    }
+                }
+            }
+            ok[pos][k] = possible ? 1 : 0;
+        }
+    }
+    return ok[0][0] != 0;
+}
+
 // Recalculate the greyed bits for a single row or column based on the
 // player's current guess and the static clue counts in counts[].
 static void calcLineGreyed(uint8_t* guess, uint8_t* counts, bool isRow, int line)
@@ -601,6 +656,12 @@ static void calcLineGreyed(uint8_t* guess, uint8_t* counts, bool isRow, int line
         for (int k = 0; k < m; k++) {
             counts[k] |= GREY_BIT;
         }
+        return;
+    }
+
+    // If the current filled pattern cannot be completed to match the clues,
+    // do not claim any clue as completed.
+    if (!lineFeasible(guess, isRow, line, clueLen, m)) {
         return;
     }
 
