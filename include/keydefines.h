@@ -106,6 +106,9 @@
 #define KEY_lcontrol 0x79
 #define KEY_rcontrol 0x7A
 
+#define KEYMOD_CTRL 0x01
+#define KEYMOD_SHIFT 0x02
+
 #define KEY_escape 0x7D
 
 #define KEY_insert 0x80

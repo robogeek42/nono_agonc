@@ -5,6 +5,7 @@
 #include "common.h"
 
 uint8_t keystates[NUMKEYSTATES];
+static uint8_t keymods = 0;
 
 // clear keyboard buffer
 void clear_keys()
@@ -59,6 +60,7 @@ uint8_t wait_for_any_key_press()
 void clearKeyStates()
 {
     memset(keystates, 0, NUMKEYSTATES);
+    keymods = 0;
     //for (int k=0;k<128;k++) keystates[k] = false;
 }
 
@@ -68,6 +70,7 @@ uint8_t doKeyPoll()
     if (kbuf_poll_event(&e))
     {
         keystates[e.vkey] = e.isdown;
+        keymods = e.kmod;
         return e.vkey;
     }
     return 0;
@@ -86,6 +89,11 @@ uint8_t wait_for_keypoll()
 uint8_t getKeyState(uint8_t vkey)
 {
     return keystates[vkey];
+}
+
+uint8_t getKeyMods(void)
+{
+    return keymods;
 }
 
 // Clear the key buffer to prevent bounce

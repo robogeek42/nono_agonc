@@ -836,8 +836,8 @@ bool doActions(int vkey, XY* pcursor)
             break;
 
         case KEY_backtick:
-            // testing only
-            if (getKeyState(KEY_backtick)==true)
+            // testing only: Ctrl + backtick
+            if (getKeyState(KEY_backtick)==true && (getKeyMods() & KEYMOD_CTRL))
             {
                 for (int i=0; i<dims.gs*dims.gs; i++) {
                     guess[i] = grid[i];
@@ -1572,7 +1572,6 @@ int loadDialogGUI(int cid)
         int vkey;
         clearKeyBuffer(300);
         resetMenuJoystick();
-        bool bClearPuzzleOnLoad = false;
         while (!selected)
         {
             if (!puzz_layout) break;
@@ -1660,18 +1659,22 @@ int loadDialogGUI(int cid)
                 case KEY_R:
                 case KEY_r:
                     clearKeyBuffer(300);
-                    if (areYouSure("RESET and play again?"))
+                    if (areYouSure("RESET this puzzle?"))
                     {
-                        puzzinfo[selid].state=0;
-                        bClearPuzzleOnLoad = true;
-                        selected=true;
-                    } else {
-                        clearKeyStates();
-                        CLS;
-                        displayPuzzleGrid(0, picgrid_size, picgrid_w, picgrid_h);
-                        showSelectedPuzzleText(selid);
-                        resetMenuJoystick();
+                        int resetId = puzzinfo[selid].id;
+                        puzzinfo[selid].state = PUZ_NEW;
+                        sprintf(sbuff, "user/%04d.save", resetId);
+                        remove(sbuff);
+                        writeUserInfo("user/user.txt");
+                        if (resetId == current_puzzid) {
+                            memset(guess, 0, dims.gs * dims.gs);
+                        }
                     }
+                    clearKeyStates();
+                    CLS;
+                    displayPuzzleGrid(0, picgrid_size, picgrid_w, picgrid_h);
+                    showSelectedPuzzleText(selid);
+                    resetMenuJoystick();
                     break;
             }
         }
@@ -1709,10 +1712,7 @@ int loadDialogGUI(int cid)
                 return -1; // Error
             }
             // and user saved state (or show the completed puzzle)
-            if (!bClearPuzzleOnLoad)
-            {
-                loadPuzzleGuess(selid);
-            }
+            loadPuzzleGuess(selid);
             drawScreen(true);
 
         } else {
