@@ -1,4 +1,4 @@
-27
+30
 1,10,P0001.dat,Black Cat,A witch's friend
 2,10,P0002.dat,Cherries,To top your cupcake
 3,10,P0003.dat,Helicopter,VTOL craft
@@ -26,3 +26,6 @@
 25,25,P0025.dat,Globe,you spin me round
 26,25,P0026.dat,Butterfly,Flutter by
 27,15,P0027.dat,Kitten,little puss
+28,25,P0028.dat,Wyvern,flying fantasy
+29,20,P0029.dat,Snail,own house?
+30,15,P0030.dat,Fishy,in the water
