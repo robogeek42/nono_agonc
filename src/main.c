@@ -122,6 +122,7 @@ char sbuff[80];
 int holdCount = 0;
 bool holdDisplayDirty = true;
 int shownHoldCount = -1;
+bool bPressed = false;
 
 int current_puzzid = 0;
 
@@ -262,9 +263,12 @@ int main(int argc, char **argv) {
             }
         }
 
-        clearKeyBuffer(300);
         if (!bSavedGameLoaded && !bExit)
         {
+            // Clear the menu key events before showing the puzzle selector;
+            // don't clear after the game screen is drawn or the first mark
+            // key press can be swallowed.
+            clearKeyBuffer(300);
             int retcode = loadDialogGUI(current_puzzid);
             if (retcode < 0) {
                 // -1 == error. Exit.
@@ -272,13 +276,14 @@ int main(int argc, char **argv) {
                 goto prog_exit;
             }
         }
-        clearKeyBuffer(300);
         vkey=0;
     }
 
     if (bSavedGameLoaded || current_puzzid > 0)
     {
-        clearKeyBuffer(300);
+        bPressed = false;
+        holdCount = 0;
+        holdDisplayDirty = true;
 
         cursor.x = 0;
         cursor.y = 0;
@@ -475,6 +480,11 @@ void doMark(XY* pcursor, uint8_t type, bool noCursorChange)
                 CLS;
                 drawScreen(false);
             }
+            bPressed = false;
+            holdCount = 0;
+            holdDisplayDirty = true;
+            pcursor->x = 0;
+            pcursor->y = 0;
         }
     }
     if (!noCursorChange) drawCursor(pcursor);
@@ -551,7 +561,6 @@ int stepCursorPos(int pos, int delta)
     return next;
 }
 
-bool bPressed = false;
 // For each type of key execute action
 bool doActions(int vkey, XY* pcursor)
 {
@@ -813,10 +822,12 @@ bool doActions(int vkey, XY* pcursor)
                 }
                 clearUndoList();
 
+                bPressed = false;
+                holdCount = 0;
+                holdDisplayDirty = true;
                 pcursor->x = 0;
                 pcursor->y = 0;
                 drawCursor(pcursor);
-                clearKeyBuffer(200);
             }
             break;
 
@@ -849,7 +860,6 @@ bool doActions(int vkey, XY* pcursor)
                     drawScreen(false);
                     drawCursor(pcursor);
                 }
-                clearKeyBuffer(200);
             }
             break;
 
@@ -892,7 +902,6 @@ bool doActions(int vkey, XY* pcursor)
                 showHelp(true);
                 resetGameJoystick();
                 drawCursor(pcursor);
-                clearKeyBuffer(300);
             }
             break;
         case KEY_O:
@@ -904,7 +913,6 @@ bool doActions(int vkey, XY* pcursor)
                 showOptions(true);
                 resetGameJoystick();
                 drawCursor(pcursor);
-                clearKeyBuffer(300);
             }
             break;
         case KEY_S:
@@ -1597,6 +1605,9 @@ int loadDialogGUI(int cid)
         }
         ensurePuzzleVisible(selid);
 
+        // Drain menu events before displaying so early key presses aren't lost.
+        clear_keys();
+
         // Display a grid of puzzles grouped by size
         displayPuzzleGrid(0, picgrid_size, picgrid_w, picgrid_h);
         showSelectedPuzzleText(selid);
@@ -1604,7 +1615,6 @@ int loadDialogGUI(int cid)
         int offx,offy;
         bool selected = false;
         int vkey;
-        clearKeyBuffer(300);
         resetMenuJoystick();
         while (!selected)
         {
@@ -1717,13 +1727,18 @@ int loadDialogGUI(int cid)
         if (selid < 0)
         {
             // exit load
+            clear_keys();
             CLS;
             // don't change current puzzle
             drawScreen(true);
             return 0;   // this returns a puzzle-id (starts at 1, not the index into the array)
                         // 0 means not loaded
         }
-            
+
+        // Drain selection key events before loading/drawing the puzzle.
+        // Keys pressed once the board is visible must stay queued for play.
+        clear_keys();
+
         if (strlen(puzzinfo[selid].fname)>0)
         {
             char filename[30];
@@ -1758,7 +1773,6 @@ int loadDialogGUI(int cid)
         }
 
     }
-    clearKeyBuffer(300);
     return puzzinfo[selid].id;
 }
 
