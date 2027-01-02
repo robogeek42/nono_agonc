@@ -52,7 +52,7 @@ def main() -> int:
 
     print(f"Created {zip_path}")
     print(f"Created {DIST / 'install.obey'}")
-    print("Copy both files to the Agon SD card and run: obey install.obey")
+    print("Copy both files to the Agon SD card and run: obey install.obey [directory]")
     return 0
 
 

@@ -1,2 +1,2 @@
 RunFile /nono_tmp/_install/ask.bas
-If NONO_OVERWRITE Then Obey /nono_tmp/_install/update.obey
+If NONO_OVERWRITE Then Obey /nono_tmp/_install/update.obey %0

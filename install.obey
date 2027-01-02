@@ -1,7 +1,14 @@
 # Nonograms installer for Agon MOS 3
-# Put install.obey and nono.zip in the same directory, then run: obey install.obey
+# Put install.obey and nono.zip in the same directory, then run:
+#   obey install.obey                 (installs to /nono)
+#   obey install.obey /path/to/nono   (installs to another directory)
+
+Try Unset NONO_DIR
+Try Set NONO_DIR %0
+If NONO_DIR Then Set NONO_DIR <NONO_DIR> Else Set NONO_DIR /nono
 
 Try Unset NONO_INSTALLED
+Try Unset NONO_OVERWRITE
 Try Delete -f /nono_tmp/nono.bin
 Try Delete -f /nono_tmp/data/*
 Try Delete -f /nono_tmp/_install/*
@@ -17,7 +24,7 @@ CD /nono_tmp
 Run . <Obey$Dir>/nono.zip *
 CD /
 
-IfThere /nono Then Obey /nono_tmp/_install/upgrade.obey Else Obey /nono_tmp/_install/fresh.obey
+IfThere <NONO_DIR> Then Obey /nono_tmp/_install/upgrade.obey <NONO_DIR> Else Obey /nono_tmp/_install/fresh.obey <NONO_DIR>
 
 Try Delete -f /nono_tmp/nono.bin
 Try Delete -f /nono_tmp/data/*
@@ -27,4 +34,5 @@ Try Delete /nono_tmp/_install
 Try Delete /nono_tmp
 
 CLS
-If NONO_INSTALLED Then Echo Nono installed in /nono. Run: cd /nono then nono Else Echo Installation cancelled.
+If NONO_INSTALLED Then Echo Nono installed in <NONO_DIR>. Else Echo Installation cancelled.
+If NONO_INSTALLED Then Echo Run: cd <NONO_DIR> then nono

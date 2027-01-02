@@ -28,9 +28,20 @@ directory on the Agon SD card (for example the root) and run from MOS 3:
 obey install.obey
 ```
 
-The installer requires `unzip.bin` in `/bin` (included in the usual Agon SD-card
-distributions). It creates `/nono`, `/nono/data`, and `/nono/user`.
+This installs to `/nono` by default. To install to another directory, pass the
+target path as an argument:
 
-If `/nono` already exists, the installer asks whether to overwrite the program and
-data files. `/nono/user` and `/nono/.resumeid` are left untouched, so completed
+```text
+obey install.obey /games/nono
+```
+
+The installer requires `unzip.bin` in `/bin` (included in the usual Agon SD-card
+distributions). It creates the target directory, plus its `data` and `user`
+subdirectories. For a nested target path, the parent directory must already exist
+(for example `/games` must exist before installing to `/games/nono`).
+
+If the target directory already exists, the installer asks whether to overwrite
+the program and data files, aborts the installation otherwise.
+
+Existing `user` folder and `.resumeid` are always left untouched, so completed
 puzzles, in-progress games, and options are kept.
